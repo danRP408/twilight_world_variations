@@ -1,0 +1,124 @@
+package danrp408.twilight_world_variations;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.Mod.EventHandler;
+import cpw.mods.fml.common.event.FMLInitializationEvent;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.event.FMLServerStoppingEvent;
+import danrp408.twilight_world_variations.command.CommandTwilightVariations;
+import danrp408.twilight_world_variations.config.ModConfig;
+import danrp408.twilight_world_variations.world.VariationProviderSwitcher;
+import net.minecraftforge.common.MinecraftForge;
+
+/**
+ * Entry point of Twilight World Variations, a world generation add-on for GTNH Twilight Forest
+ * on Minecraft 1.7.10.
+ *
+ * <p>G1 scope: configurable world generation variations (NORMAL / SKYLANDS / LIMITED_MAP) plus the
+ * optional World Tree in the centre of the LIMITED_MAP continent.</p>
+ */
+@Mod(modid = TwilightWorldVariations.MODID, name = TwilightWorldVariations.NAME, version = TwilightWorldVariations.VERSION, dependencies = "after:TwilightForest")
+public class TwilightWorldVariations {
+    public static final String MODID = "twilight_world_variations";
+    public static final String NAME = "Twilight World Variations";
+    public static final String VERSION = "0.1.0";
+
+    public static final Logger LOGGER = LogManager.getLogger(MODID);
+
+    @EventHandler
+    public void preInit(FMLPreInitializationEvent event) {
+        ModConfig.load(event.getModConfigurationDirectory());
+        danrp408.twilight_world_variations.content.WorldTreeContent.register();
+        danrp408.twilight_world_variations.network.TwvNetwork.init();
+        LOGGER.info("[TwilightWorldVariations] preInit: active configured variation = {}", ModConfig.variation);
+    }
+
+    @EventHandler
+    public void init(FMLInitializationEvent event) {
+        MinecraftForge.EVENT_BUS.register(VariationProviderSwitcher.INSTANCE);
+        danrp408.twilight_world_variations.content.WorldTreeContent.registerRecipes();
+        // LIMITED_MAP: every arrival in the Twilight Forest dimension lands on the central continent.
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.LimitedMapArrival.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.LimitedMapMagicMapFix.INSTANCE);
+        // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).
+        if (cpw.mods.fml.common.FMLCommonHandler.instance().getSide().isClient()) {
+            MinecraftForge.EVENT_BUS.register(new danrp408.twilight_world_variations.client.WorldTreeAuroraRenderer());
+        }
+        applyAuroraGlow();
+        installCanopyGuards();
+        LOGGER.info("[TwilightWorldVariations] init: world load listener registered");
+    }
+
+    /**
+     * Wraps the canopy-tree generator of every Twilight Forest biome decorator with
+     * {@link danrp408.twilight_world_variations.world.GuardedCanopyTreeGenerator} so that ordinary
+     * Twilight Oaks are not planted inside (or immediately next to) the randomised lake, nor inside
+     * preset Dark Forest cells. Installed once at init; the guard is a no-op for worlds whose chunk
+     * manager is not the LIMITED_MAP preset manager (NORMAL / SKYLANDS).
+     */
+    private static void installCanopyGuards() {
+        int wrapped = 0;
+        try {
+            java.lang.reflect.Field canopyField = twilightforest.biomes.TFBiomeDecorator.class
+                    .getDeclaredField("canopyTreeGen");
+            canopyField.setAccessible(true);
+            for (net.minecraft.world.biome.BiomeGenBase biome : net.minecraft.world.biome.BiomeGenBase.getBiomeGenArray()) {
+                if (biome == null || !(biome.theBiomeDecorator instanceof twilightforest.biomes.TFBiomeDecorator)) {
+                    continue;
+                }
+                Object current = canopyField.get(biome.theBiomeDecorator);
+                if (!(current instanceof twilightforest.world.TFGenCanopyTree)
+                        || current instanceof danrp408.twilight_world_variations.world.GuardedCanopyTreeGenerator) {
+                    continue;
+                }
+                canopyField.set(biome.theBiomeDecorator,
+                        new danrp408.twilight_world_variations.world.GuardedCanopyTreeGenerator(
+                                (twilightforest.world.TFGenCanopyTree) current));
+                wrapped++;
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("[TwilightWorldVariations] Could not install the Twilight Oak canopy guard: {}",
+                    t.toString());
+            return;
+        }
+        LOGGER.info("[TwilightWorldVariations] Twilight Oak canopy guard installed on {} biome decorators", wrapped);
+    }
+
+    /** Light level 11 (out of 15), enough to show the aurora colours even without sky light. */
+    private static final float AURORA_LIGHT_LEVEL = 0.734F;
+
+    /**
+     * Makes Twilight Forest's aurora blocks (brick, pillar, slab) emit light.
+     *
+     * <p>Twilight Forest colours aurora blocks with a position-dependent multiplier and never
+     * makes them luminous. Some columns get a very dark multiplier and every column becomes pure
+     * black wherever sky light is absent (night, shadow, interior recesses). Giving the blocks a
+     * light level keeps the aurora colours visible at those positions in new worlds.</p>
+     */
+    private static void applyAuroraGlow() {
+        try {
+            twilightforest.block.TFBlocks.auroraBlock.setLightLevel(AURORA_LIGHT_LEVEL);
+            twilightforest.block.TFBlocks.auroraPillar.setLightLevel(AURORA_LIGHT_LEVEL);
+            twilightforest.block.TFBlocks.auroraSlab.setLightLevel(AURORA_LIGHT_LEVEL);
+            LOGGER.info("[TwilightWorldVariations] Aurora blocks now emit light (level {})",
+                    (int) (15.0F * AURORA_LIGHT_LEVEL));
+        } catch (Throwable t) {
+            LOGGER.warn("[TwilightWorldVariations] Could not apply the aurora block glow: {}", t.toString());
+        }
+    }
+
+    @EventHandler
+    public void serverStarting(FMLServerStartingEvent event) {
+        event.registerServerCommand(new CommandTwilightVariations());
+        VariationProviderSwitcher.reset();
+    }
+
+    @EventHandler
+    public void serverStopping(FMLServerStoppingEvent event) {
+        VariationProviderSwitcher.reset();
+    }
+}

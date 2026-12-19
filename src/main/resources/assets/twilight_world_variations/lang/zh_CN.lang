@@ -1,0 +1,29 @@
+# Twilight World Variations - 简体中文
+commands.twv.usage=/twv info | /twv probe <区块X> <区块Z> [半径] | /twv coast <区块X> <区块Z> [半径] | /twv water <区块X> <区块Z> [半径] | /twv oak <区块X> <区块Z> [半径] | /twv strip <x> <y> <z> | /twv recipe | /twv lake
+commands.twv.info.header=Twilight World Variations v%s - 诊断信息
+commands.twv.info.dimension=当前维度：%s（%s）
+commands.twv.info.configured=配置的变种：%s
+commands.twv.info.active=当前生效的世界生成：%s
+commands.twv.info.active.none=不可用（没有世界）
+commands.twv.info.active.wrapped=TwilightWorldVariations[%s] -> TwilightLevelSource
+commands.twv.info.active.normal=原版暮色森林生成（未安装变种包装）
+commands.twv.info.worldtree=世界树：启用=%s，已尝试=%s，已生成=%s，当前适用=%s（仅 LIMITED_MAP）
+commands.twv.info.limitedmap=LIMITED_MAP：sizeChunks=%s（中心两侧各 %s 区块，最小 129），80×80 区块预设按世界种子随机排布（四角主题包整包互换，中立结构含暮色之湖独立洗牌），21 个预设结构，终焉城堡位于死岩高原并由荆棘地环带围绕，世界树位于中心；边缘 Twilight Forest 森林带宽度（limitedMap.edgeForestWidth）与海岸线斑驳幅度（limitedMap.coastRoughness）由配置决定，地形阶段水面统一到 Y=30、最外缘岸线平齐，装饰性小水坑保留自然水位；暮色橡树不在湖与黑暗森林生成
+commands.twv.info.skylands=SKYLANDS：cellSizeChunks=%s，islandChance=%s%%，radiusMin=%s，radiusMax=%s，islandDepth=%s
+commands.twv.info.debug=debugLogging=%s
+
+# World Tree
+tile.worldTreeLog.name=世界树原木
+tile.worldTreeGlowLog.name=世界树发光原木
+tile.strippedWorldTreeLog.name=去皮世界树原木
+tile.worldTreePlanks.name=世界树木板
+tile.worldTreeLeaves.name=世界树树叶
+tile.worldTreeFruit.name=世界树果实
+tile.worldTreeHangingLeaves.name=世界树垂叶
+item.worldTreeBark.name=世界树树皮
+
+# G14 stairs and magical flora
+tile.worldTreeStairs.name=世界树楼梯
+tile.starBloom.name=星辉花
+tile.glowGrass.name=萤光草
+tile.moonLily.name=月光长花

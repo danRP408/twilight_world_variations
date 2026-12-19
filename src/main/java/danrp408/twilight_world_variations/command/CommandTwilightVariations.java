@@ -1,0 +1,1472 @@
+package danrp408.twilight_world_variations.command;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import danrp408.twilight_world_variations.TwilightWorldVariations;
+import danrp408.twilight_world_variations.config.ModConfig;
+import danrp408.twilight_world_variations.config.WorldVariation;
+import danrp408.twilight_world_variations.world.PresetBiomeManager;
+import danrp408.twilight_world_variations.world.PresetOceanTransformer;
+import danrp408.twilight_world_variations.world.SkylandsBiomeManager;
+import danrp408.twilight_world_variations.world.VariationChunkProvider;
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
+import net.minecraft.command.CommandBase;
+import net.minecraft.command.ICommandSender;
+import net.minecraft.command.WrongUsageException;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChatComponentText;
+import net.minecraft.util.StatCollector;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.biome.BiomeGenBase;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.gen.ChunkProviderServer;
+import net.minecraft.world.gen.structure.StructureBoundingBox;
+import twilightforest.TFFeature;
+import twilightforest.TwilightForestMod;
+import twilightforest.block.TFBlocks;
+import twilightforest.biomes.TFBiomeBase;
+
+/**
+ * Diagnostic commands:
+ * <ul>
+ * <li>{@code /twv info} prints the effective configuration and the installed provider for the sender's world.</li>
+ * <li>{@code /twv probe <chunkX> <chunkZ> [radius]} loads the Twilight Forest dimension, forces the given square
+ * of chunks to generate and populate, and reports block statistics of the centre chunk. It exists so that
+ * generation variants can be checked deterministically from a dedicated server console without a client.</li>
+ * </ul>
+ * Every chat line is also written to the log.
+ */
+public class CommandTwilightVariations extends CommandBase {
+    private static final Logger LOGGER = LogManager.getLogger(TwilightWorldVariations.MODID);
+
+    @Override
+    public String getCommandName() {
+        return "twv";
+    }
+
+    @Override
+    public String getCommandUsage(ICommandSender sender) {
+        return StatCollector.translateToLocal("commands.twv.usage");
+    }
+
+    @Override
+    @SuppressWarnings("rawtypes")
+    public List getCommandAliases() {
+        return Arrays.asList("twilightvariations");
+    }
+
+    @Override
+    public int getRequiredPermissionLevel() {
+        return 0;
+    }
+
+    @Override
+    public boolean canCommandSenderUseCommand(ICommandSender sender) {
+        return true;
+    }
+
+    @Override
+    public void processCommand(ICommandSender sender, String[] args) {
+        if (args == null || args.length == 0) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        if ("info".equalsIgnoreCase(args[0]) && args.length == 1) {
+            info(sender);
+            return;
+        }
+        if ("probe".equalsIgnoreCase(args[0])) {
+            probe(sender, args);
+            return;
+        }
+        if ("coast".equalsIgnoreCase(args[0])) {
+            coast(sender, args);
+            return;
+        }
+        if ("lake".equalsIgnoreCase(args[0]) && args.length == 1) {
+            lake(sender);
+            return;
+        }
+        if ("water".equalsIgnoreCase(args[0])) {
+            water(sender, args);
+            return;
+        }
+        if ("oak".equalsIgnoreCase(args[0])) {
+            oak(sender, args);
+            return;
+        }
+        if ("strip".equalsIgnoreCase(args[0])) {
+            strip(sender, args);
+            return;
+        }
+        if ("recipe".equalsIgnoreCase(args[0])) {
+            recipe(sender);
+            return;
+        }
+        if ("arrive".equalsIgnoreCase(args[0])) {
+            arrive(sender);
+            return;
+        }
+        if ("clearing".equalsIgnoreCase(args[0])) {
+            clearing(sender);
+            return;
+        }
+        if ("entrance".equalsIgnoreCase(args[0])) {
+            entrance(sender);
+            return;
+        }
+        if ("mapaudit".equalsIgnoreCase(args[0])) {
+            mapaudit(sender);
+            return;
+        }
+        if ("skylands".equalsIgnoreCase(args[0])) {
+            skylands(sender, args);
+            return;
+        }
+        throw new WrongUsageException(getCommandUsage(sender));
+    }
+
+    private void info(ICommandSender sender) {
+        World world = sender.getEntityWorld();
+        String dimId = "?";
+        String dimName = "?";
+        String active = t("commands.twv.info.active.none");
+        boolean treeAttempted = false;
+        boolean treeGenerated = false;
+        boolean hasWrapper = false;
+        boolean limitedMapActive = false;
+
+        if (world != null) {
+            dimId = String.valueOf(world.provider.dimensionId);
+            dimName = world.provider.getDimensionName();
+            if (world instanceof WorldServer) {
+                IChunkProvider current = ((WorldServer) world).theChunkProviderServer.currentChunkProvider;
+                if (current instanceof VariationChunkProvider) {
+                    VariationChunkProvider wrapper = (VariationChunkProvider) current;
+                    hasWrapper = true;
+                    active = t("commands.twv.info.active.wrapped", wrapper.getVariation().name());
+                    treeAttempted = wrapper.isWorldTreeAttempted();
+                    treeGenerated = wrapper.isWorldTreeGenerated();
+                    limitedMapActive = wrapper.getVariation() == danrp408.twilight_world_variations.config.WorldVariation.LIMITED_MAP;
+                } else if (current != null && current.getClass().getName().contains("twilightforest")) {
+                    active = t("commands.twv.info.active.normal");
+                } else {
+                    active = current == null ? "null" : current.getClass().getName();
+                }
+            }
+        }
+
+        say(sender, t("commands.twv.info.header", TwilightWorldVariations.VERSION));
+        say(sender, t("commands.twv.info.dimension", dimId, dimName));
+        say(sender, t("commands.twv.info.configured", ModConfig.variation.name()));
+        say(sender, t("commands.twv.info.active", active));
+        say(sender, t("commands.twv.info.worldtree", ModConfig.worldTreeEnabled, treeAttempted, treeGenerated,
+                hasWrapper && limitedMapActive));
+        int half = ModConfig.limitedMapSizeChunks / 2;
+        say(sender, t("commands.twv.info.limitedmap", ModConfig.limitedMapSizeChunks, half));
+        say(sender, t("commands.twv.info.skylands", ModConfig.skylandsCellChunks, ModConfig.skylandsChancePercent,
+                ModConfig.skylandsRadiusMin, ModConfig.skylandsRadiusMax, ModConfig.skylandsIslandDepth));
+        say(sender, t("commands.twv.info.debug", ModConfig.debugLogging));
+    }
+
+    private VariationChunkProvider limitedMapWrapper(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv] Twilight Forest dimension is not available");
+            return null;
+        }
+        IChunkProvider current = tf.theChunkProviderServer.currentChunkProvider;
+        if (!(current instanceof VariationChunkProvider)) {
+            say(sender, "[twv] active provider is not a variation wrapper");
+            return null;
+        }
+        VariationChunkProvider wrapper = (VariationChunkProvider) current;
+        if (wrapper.getVariation() != WorldVariation.LIMITED_MAP || wrapper.getPresetManager() == null) {
+            say(sender, "[twv] this diagnostic needs worldVariation=LIMITED_MAP");
+            return null;
+        }
+        return wrapper;
+    }
+
+    /**
+     * Column-by-column acceptance for the rebuilt coast and the normalised water table.
+     * Ocean columns must have their highest block at the native sea surface
+     * ({@link PresetOceanTransformer#OCEAN_SURFACE_Y}, Y=31) and it must be water; the outermost
+     * shore land strip must have its natural terrain top exactly at the sea surface; every exposed
+     * surface-water column inside the checked square must have its water top at the sea surface.
+     */
+    private void coast(ICommandSender sender, String[] args) {
+        if (args.length < 3 || args.length > 4) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        int centerChunkX = parseIntBounded(sender, args[1], -30000000, 30000000);
+        int centerChunkZ = parseIntBounded(sender, args[2], -30000000, 30000000);
+        int radius = args.length == 4 ? parseIntBounded(sender, args[3], 0, 4) : 0;
+        VariationChunkProvider wrapper = limitedMapWrapper(sender);
+        if (wrapper == null) {
+            return;
+        }
+        PresetBiomeManager manager = wrapper.getPresetManager();
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        final int sea = PresetOceanTransformer.OCEAN_SURFACE_Y;
+        int chunks = 0;
+        int oceanColumns = 0;
+        int oceanSurfaceOk = 0;
+        int oceanSurfaceBad = 0;
+        int oceanInnerAir = 0;
+        int shoreColumns = 0;
+        int shoreFlushOk = 0;
+        int shoreFlushBad = 0;
+        int landWaterColumns = 0;
+        int landWaterAtSea = 0;
+        int landWaterOffSea = 0;
+        int minOceanTop = 256;
+        int maxOceanTop = -1;
+        StringBuilder badSamples = new StringBuilder();
+        StringBuilder shoreSamples = new StringBuilder();
+        StringBuilder waterSamples = new StringBuilder();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int cx = centerChunkX + dx;
+                int cz = centerChunkZ + dz;
+                Chunk chunk = cps.provideChunk(cx, cz);
+                if (chunk == null) {
+                    continue;
+                }
+                chunks++;
+                int baseX = cx << 4;
+                int baseZ = cz << 4;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        int wx = baseX + lx;
+                        int wz = baseZ + lz;
+                        double margin = manager.coastInlandMargin(wx, wz);
+                        if (margin <= 0.0) {
+                            oceanColumns++;
+                            int top = topNonAirY(chunk, lx, lz);
+                            if (top >= 0) {
+                                if (top < minOceanTop) {
+                                    minOceanTop = top;
+                                }
+                                if (top > maxOceanTop) {
+                                    maxOceanTop = top;
+                                }
+                            }
+                            Block topBlock = top >= 0 ? chunk.getBlock(lx, top, lz) : null;
+                            if (top == sea && topBlock == Blocks.water) {
+                                oceanSurfaceOk++;
+                            } else {
+                                oceanSurfaceBad++;
+                                if (badSamples.length() < 400) {
+                                    badSamples.append(" [ocean at ").append(wx).append(',').append(wz)
+                                            .append(" top=").append(top).append(" block=").append(topBlock).append(']');
+                                }
+                            }
+                            boolean air = false;
+                            for (int y = 1; y <= top; y++) {
+                                if (chunk.getBlock(lx, y, lz) == Blocks.air) {
+                                    air = true;
+                                    break;
+                                }
+                            }
+                            if (air) {
+                                oceanInnerAir++;
+                            }
+                            continue;
+                        }
+                        int waterTop = surfaceWaterTopY(chunk, lx, lz);
+                        if (waterTop >= 0) {
+                            landWaterColumns++;
+                            if (waterTop == sea) {
+                                landWaterAtSea++;
+                            } else {
+                                landWaterOffSea++;
+                                if (waterSamples.length() < 500) {
+                                    waterSamples.append(" [water at ").append(wx).append(',').append(wz)
+                                            .append(" margin=").append(String.format(Locale.ROOT, "%.2f", margin))
+                                            .append(" top=").append(waterTop).append(']');
+                                }
+                            }
+                            continue;
+                        }
+                        if (margin <= PresetOceanTransformer.COAST_EDGE_WIDTH) {
+                            shoreColumns++;
+                            int ground = terrainGroundY(chunk, lx, lz);
+                            if (ground == sea) {
+                                shoreFlushOk++;
+                            } else {
+                                shoreFlushBad++;
+                                if (shoreSamples.length() < 500) {
+                                    shoreSamples.append(" [shore at ").append(wx).append(',').append(wz)
+                                            .append(" margin=").append(String.format(Locale.ROOT, "%.2f", margin))
+                                            .append(" ground=").append(ground).append(']');
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv coast] checked=%d chunks=%d oceanColumns=%d oceanTopOk=%d oceanTopBad=%d oceanTopRange=[%d..%d] oceanInnerAir=%d shoreColumns=%d shoreFlushOk=%d shoreFlushBad=%d landWaterColumns=%d landWaterAtSea=%d landWaterOffSea=%d seaLevel=%d%s%s%s",
+                chunks, chunks, oceanColumns, oceanSurfaceOk, oceanSurfaceBad,
+                minOceanTop == 256 ? -1 : minOceanTop, maxOceanTop, oceanInnerAir, shoreColumns, shoreFlushOk,
+                shoreFlushBad, landWaterColumns, landWaterAtSea, landWaterOffSea, sea,
+                oceanSurfaceBad > 0 ? badSamples.toString() : "", shoreSamples.toString(), waterSamples.toString()));
+    }
+
+    /**
+     * Wide-area exposed-water audit: scans a square of chunks and checks every column whose topmost
+     * non-vegetation block is water. All exposed water surfaces must be at the sea surface.
+     */
+    private void water(ICommandSender sender, String[] args) {
+        if (args.length < 3 || args.length > 4) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        int centerChunkX = parseIntBounded(sender, args[1], -30000000, 30000000);
+        int centerChunkZ = parseIntBounded(sender, args[2], -30000000, 30000000);
+        int radius = args.length == 4 ? parseIntBounded(sender, args[3], 0, 16) : 4;
+        VariationChunkProvider wrapper = limitedMapWrapper(sender);
+        if (wrapper == null) {
+            return;
+        }
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        final int sea = PresetOceanTransformer.OCEAN_SURFACE_Y;
+        int chunks = 0;
+        int waterColumns = 0;
+        int waterAtSea = 0;
+        int waterOffSea = 0;
+        int minTop = 256;
+        int maxTop = -1;
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        StringBuilder samples = new StringBuilder();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int cx = centerChunkX + dx;
+                int cz = centerChunkZ + dz;
+                Chunk chunk = cps.provideChunk(cx, cz);
+                if (chunk == null) {
+                    continue;
+                }
+                chunks++;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        int top = surfaceWaterTopY(chunk, lx, lz);
+                        if (top < 0) {
+                            continue;
+                        }
+                        waterColumns++;
+                        if (top < minTop) {
+                            minTop = top;
+                        }
+                        if (top > maxTop) {
+                            maxTop = top;
+                        }
+                        int wx = (cx << 4) + lx;
+                        int wz = (cz << 4) + lz;
+                        if (wx < minX) {
+                            minX = wx;
+                        }
+                        if (wx > maxX) {
+                            maxX = wx;
+                        }
+                        if (wz < minZ) {
+                            minZ = wz;
+                        }
+                        if (wz > maxZ) {
+                            maxZ = wz;
+                        }
+                        if (top == sea) {
+                            waterAtSea++;
+                        } else {
+                            waterOffSea++;
+                            if (samples.length() < 600) {
+                                samples.append(" [water at ").append(wx).append(',').append(wz)
+                                        .append(" top=").append(top).append(']');
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv water] checked=%d chunks=%d waterColumns=%d waterAtSea=%d waterOffSea=%d waterTopRange=[%d..%d] bounding=[x %d..%d, z %d..%d] seaLevel=%d%s",
+                chunks, chunks, waterColumns, waterAtSea, waterOffSea, minTop == 256 ? -1 : minTop, maxTop,
+                waterColumns == 0 ? 0 : minX, maxX, waterColumns == 0 ? 0 : minZ, maxZ, sea, samples.toString()));
+    }
+
+    /** True for blocks ignored when looking for the top terrain or water surface of a column. */
+    private static boolean ignoredSurfaceBlock(Block block) {
+        if (block == null || block == Blocks.air) {
+            return true;
+        }
+        if (block == TFBlocks.thorns || block == TFBlocks.burntThorns || block == TFBlocks.thornRose) {
+            return true;
+        }
+        Material material = block.getMaterial();
+        return material == Material.air || material == Material.plants || material == Material.vine
+                || material == Material.leaves || material == Material.wood || material == Material.snow
+                || material == Material.craftedSnow || material == Material.fire || material == Material.web
+                || material == Material.circuits || material == Material.portal || material == Material.cactus
+                || material == Material.gourd || material == Material.cake;
+    }
+
+    /**
+     * Top Y of exposed surface water of a column, or -1 when the topmost non-ignored block is not
+     * water. Mirrors PresetOceanTransformer's surface probe.
+     */
+    private static int surfaceWaterTopY(Chunk chunk, int lx, int lz) {
+        for (int y = 255; y >= 1; y--) {
+            Block block = chunk.getBlock(lx, y, lz);
+            if (ignoredSurfaceBlock(block)) {
+                continue;
+            }
+            return block.getMaterial() == Material.water ? y : -1;
+        }
+        return -1;
+    }
+
+    /**
+     * Sampled shape report for the randomised irregular Twilight Lake. Its position is chosen by
+     * the seeded neutral-package shuffle, so the centre is read from the active PresetBiomeManager.
+     */
+    private void lake(ICommandSender sender) {
+        VariationChunkProvider wrapper = limitedMapWrapper(sender);
+        if (wrapper == null) {
+            return;
+        }
+        PresetBiomeManager manager = wrapper.getPresetManager();
+        int centerX = (int) Math.round(manager.getLakeCenterX());
+        int centerZ = (int) Math.round(manager.getLakeCenterZ());
+        int cellCenterX = manager.getLakeCellX() * 256;
+        int cellCenterZ = manager.getLakeCellZ() * 256;
+        int scanHalf = 140;
+        int lakeColumns = 0;
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        double minRadius = Double.MAX_VALUE;
+        double maxRadius = 0.0;
+        // Largest lake radius in each of 24 angular sectors: shows how irregular the outline is.
+        double[] edgeRadius = new double[24];
+        for (int bx = centerX - scanHalf; bx <= centerX + scanHalf; bx++) {
+            for (int bz = centerZ - scanHalf; bz <= centerZ + scanHalf; bz++) {
+                BiomeGenBase biome = manager.getBiomeAtBlock(bx, bz);
+                if (biome != TFBiomeBase.tfLake) {
+                    continue;
+                }
+                lakeColumns++;
+                if (bx < minX) {
+                    minX = bx;
+                }
+                if (bx > maxX) {
+                    maxX = bx;
+                }
+                if (bz < minZ) {
+                    minZ = bz;
+                }
+                if (bz > maxZ) {
+                    maxZ = bz;
+                }
+                double dx = bx + 0.5 - manager.getLakeCenterX();
+                double dz = bz + 0.5 - manager.getLakeCenterZ();
+                double r = Math.sqrt(dx * dx + dz * dz);
+                if (r < minRadius) {
+                    minRadius = r;
+                }
+                if (r > maxRadius) {
+                    maxRadius = r;
+                }
+                int sector = (int) Math.round((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2.0) * 24.0) % 24;
+                if (sector < 0) {
+                    sector += 24;
+                }
+                if (r > edgeRadius[sector]) {
+                    edgeRadius[sector] = r;
+                }
+            }
+        }
+        double minEdge = Double.MAX_VALUE;
+        double maxEdge = 0.0;
+        for (int i = 0; i < 24; i++) {
+            if (edgeRadius[i] > 0.0) {
+                if (edgeRadius[i] < minEdge) {
+                    minEdge = edgeRadius[i];
+                }
+                if (edgeRadius[i] > maxEdge) {
+                    maxEdge = edgeRadius[i];
+                }
+            }
+        }
+        int centerBiome = manager.getBiomeAtBlock(centerX, centerZ).biomeID;
+        int outsideCellSamples = 0;
+        for (int a = 0; a < 360; a += 15) {
+            double rad = Math.toRadians(a);
+            int sx = cellCenterX + (int) Math.round(Math.cos(rad) * 128.0);
+            int sz = cellCenterZ + (int) Math.round(Math.sin(rad) * 128.0);
+            if (manager.getBiomeAtBlock(sx, sz) == TFBiomeBase.tfLake) {
+                outsideCellSamples++;
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv lake] scanned=%dx%d cell=(%d,%d) cellCenter=(%d,%d) center=(%d,%d) baseRadius=%.0f centerBiome=%d lakeColumns=%d equivalentRadius=%.2f radiusRange=[%.2f..%.2f] bounding=[x %d..%d, z %d..%d] edgeRadiusRange24=[%.2f..%.2f] edgeSectionRatio=%.2f lakeOutsideCell128Samples=%d",
+                scanHalf * 2 + 1, scanHalf * 2 + 1, manager.getLakeCellX(), manager.getLakeCellZ(), cellCenterX,
+                cellCenterZ, centerX, centerZ, manager.getLakeBaseRadius(), centerBiome, lakeColumns,
+                Math.sqrt(lakeColumns / Math.PI), lakeColumns == 0 ? -1.0 : minRadius, maxRadius, minX, maxX, minZ,
+                maxZ, maxEdge == 0.0 ? -1.0 : minEdge, maxEdge, maxEdge == 0.0 ? 0.0 : minEdge / maxEdge,
+                outsideCellSamples));
+    }
+
+    private static int topNonAirY(Chunk chunk, int lx, int lz) {
+        for (int y = 255; y >= 0; y--) {
+            if (chunk.getBlock(lx, y, lz) != Blocks.air) {
+                return y;
+            }
+        }
+        return -1;
+    }
+
+    private static int terrainGroundY(Chunk chunk, int lx, int lz) {
+        for (int y = 255; y >= 1; y--) {
+            Block block = chunk.getBlock(lx, y, lz);
+            if (block == null || block == Blocks.air) {
+                continue;
+            }
+            Material material = block.getMaterial();
+            if (material == Material.air || material == Material.water || material == Material.lava
+                    || material == Material.wood || material == Material.leaves || material == Material.plants
+                    || material == Material.vine || material == Material.fire || material == Material.web
+                    || material == Material.circuits || material == Material.portal || material == Material.cactus
+                    || material == Material.gourd || material == Material.cake || material == Material.snow
+                    || material == Material.craftedSnow) {
+                continue;
+            }
+            if (block.isOpaqueCube()) {
+                return y;
+            }
+        }
+        return -1;
+    }
+
+    private void probe(ICommandSender sender, String[] args) {
+        if (args.length < 3 || args.length > 4) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        int centerChunkX = parseIntBounded(sender, args[1], -30000000, 30000000);
+        int centerChunkZ = parseIntBounded(sender, args[2], -30000000, 30000000);
+        int radius = args.length == 4 ? parseIntBounded(sender, args[3], 0, 16) : 0;
+
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv probe] Twilight Forest dimension is not available");
+            return;
+        }
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        IChunkProvider current = cps.currentChunkProvider;
+        String variant = current instanceof VariationChunkProvider
+                ? ((VariationChunkProvider) current).getVariation().name()
+                : "UNWRAPPED";
+        say(sender, String.format(Locale.ROOT,
+                "[twv probe] dim=%d seed=%d provider=%s variant=%s target=(%d,%d) radius=%d",
+                tf.provider.dimensionId, tf.getSeed(), current == null ? "null" : current.getClass().getName(),
+                variant, centerChunkX, centerChunkZ, radius));
+
+        long start = System.currentTimeMillis();
+        int generated = 0;
+        int populated = 0;
+        int failures = 0;
+        // Real Minecraft generates a neighbourhood of chunks before it populates one. TF's hollow
+        // tree generator iterates its structure map while placing blocks, so populating a chunk
+        // before its neighbours exist makes that iteration re-entrant (CME). Pre-generate a padding
+        // ring first, exactly like the vanilla chunk pipeline does around the loaded area.
+        int padding = 3;
+        for (int dx = -radius - padding; dx <= radius + padding; dx++) {
+            for (int dz = -radius - padding; dz <= radius + padding; dz++) {
+                int x = centerChunkX + dx;
+                int z = centerChunkZ + dz;
+                try {
+                    cps.provideChunk(x, z);
+                } catch (RuntimeException e) {
+                    failures++;
+                    LOGGER.error("[twv probe] Pre-generation failed for chunk ({}, {})", x, z, e);
+                    say(sender, String.format(Locale.ROOT, "[twv probe] FAILED pre-generation chunk (%d,%d): %s", x, z,
+                            e.getClass().getName() + ": " + e.getMessage()));
+                }
+            }
+        }
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int x = centerChunkX + dx;
+                int z = centerChunkZ + dz;
+                try {
+                    Chunk chunk = cps.provideChunk(x, z);
+                    if (chunk != null) {
+                        generated++;
+                    }
+                    cps.populate(cps, x, z);
+                    populated++;
+                } catch (RuntimeException e) {
+                    failures++;
+                    LOGGER.error("[twv probe] Generation failed for chunk ({}, {})", x, z, e);
+                    say(sender, String.format(Locale.ROOT, "[twv probe] FAILED chunk (%d,%d): %s", x, z,
+                            e.getClass().getName() + ": " + e.getMessage()));
+                }
+            }
+        }
+
+        try {
+            Chunk center = cps.provideChunk(centerChunkX, centerChunkZ);
+            if (center != null) {
+                int nonAir = 0;
+                int water = 0;
+                int below32 = 0;
+                int below8 = 0;
+                int lowestNonAir = 256;
+                int highestNonAir = -1;
+                int bedrock = 0;
+                int magicLogs = 0;
+                int magicLeaves = 0;
+                int glowstone = 0;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        for (int y = 0; y <= 255; y++) {
+                            Block b = center.getBlock(lx, y, lz);
+                            if (b == Blocks.air) {
+                                continue;
+                            }
+                            nonAir++;
+                            if (y < lowestNonAir) {
+                                lowestNonAir = y;
+                            }
+                            if (y > highestNonAir) {
+                                highestNonAir = y;
+                            }
+                            if (y < 32) {
+                                below32++;
+                            }
+                            if (y < 8) {
+                                below8++;
+                            }
+                            if (b == Blocks.water) {
+                                water++;
+                            } else if (b == Blocks.bedrock) {
+                                bedrock++;
+                            } else if (b == TFBlocks.magicLog) {
+                                magicLogs++;
+                            } else if (b == TFBlocks.magicLeaves) {
+                                magicLeaves++;
+                            } else if (b == Blocks.glowstone) {
+                                glowstone++;
+                            }
+                        }
+                    }
+                }
+                int biomeId = tf.getBiomeGenForCoords((centerChunkX << 4) + 8, (centerChunkZ << 4) + 8).biomeID;
+                int storedBiomeId = center.getBiomeArray()[0] & 0xFF;
+                say(sender, String.format(Locale.ROOT,
+                        "[twv probe] center chunk (%d,%d): nonAir=%d water=%d nonAirBelowY8=%d nonAirBelowY32=%d yRange=[%d..%d] bedrock=%d magicLog=%d magicLeaves=%d glowstone=%d biome=%d storedBiome=%d",
+                        centerChunkX, centerChunkZ, nonAir, water, below8, below32, lowestNonAir, highestNonAir, bedrock,
+                        magicLogs, magicLeaves, glowstone, biomeId, storedBiomeId));
+                if (current instanceof VariationChunkProvider) {
+                    VariationChunkProvider wrapper = (VariationChunkProvider) current;
+                    say(sender, String.format(Locale.ROOT, "[twv probe] wrapper treeAttempted=%s treeGenerated=%s",
+                            wrapper.isWorldTreeAttempted(), wrapper.isWorldTreeGenerated()));
+                    StructureBoundingBox sbb = wrapper.getStructureBoxAt((centerChunkX << 4) + 8,
+                            (centerChunkZ << 4) + 8);
+                    if (sbb == null) {
+                        say(sender, "[twv probe] structureSBB=none");
+                    } else {
+                        say(sender, String.format(Locale.ROOT,
+                                "[twv probe] structureSBB=x[%d..%d] y[%d..%d] z[%d..%d]", sbb.minX, sbb.maxX,
+                                sbb.minY, sbb.maxY, sbb.minZ, sbb.maxZ));
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            failures++;
+            LOGGER.error("[twv probe] Statistics failed for chunk ({}, {})", centerChunkX, centerChunkZ, e);
+            say(sender, String.format(Locale.ROOT, "[twv probe] FAILED statistics: %s: %s",
+                    e.getClass().getName(), e.getMessage()));
+        }
+        try {
+            scanLandmarks(sender, cps, centerChunkX, centerChunkZ, radius);
+        } catch (RuntimeException e) {
+            LOGGER.error("[twv probe] Landmark scan failed for chunk ({}, {})", centerChunkX, centerChunkZ, e);
+            say(sender, String.format(Locale.ROOT, "[twv scan] FAILED: %s: %s", e.getClass().getName(),
+                    e.getMessage()));
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv probe] generated=%d populated=%d failures=%d elapsedMs=%d", generated, populated, failures,
+                System.currentTimeMillis() - start));
+    }
+
+    /**
+     * Counts landmark-specific blocks over the whole generated square. Used by acceptance runs to
+     * prove that a structure was placed completely (not just in the centre chunk).
+     */
+    private static void scanLandmarks(ICommandSender sender, ChunkProviderServer cps, int centerChunkX,
+            int centerChunkZ, int radius) {
+        int chunks = 0;
+        int mazestone = 0;
+        int towerWood = 0;
+        int towerTranslucent = 0;
+        int underBrick = 0;
+        int fluffyCloud = 0;
+        int giantCobble = 0;
+        int giantLog = 0;
+        int giantLeaves = 0;
+        int spawner = 0;
+        int chest = 0;
+        int packedIce = 0;
+        int ice = 0;
+        int forceField = 0;
+        int castleBlock = 0;
+        int deadrock = 0;
+        int thorns = 0;
+        int wtLog = 0;
+        int wtStripped = 0;
+        int wtPlanks = 0;
+        int wtLeaves = 0;
+        int wtFruit = 0;
+        int wtGlowLog = 0;
+        int wtHang = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                Chunk chunk = cps.provideChunk(centerChunkX + dx, centerChunkZ + dz);
+                if (chunk == null) {
+                    continue;
+                }
+                chunks++;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        for (int y = 0; y <= 255; y++) {
+                            Block b = chunk.getBlock(lx, y, lz);
+                            if (b == Blocks.air) {
+                                continue;
+                            }
+                            if (b == TFBlocks.mazestone) {
+                                mazestone++;
+                            } else if (b == TFBlocks.towerWood) {
+                                towerWood++;
+                            } else if (b == TFBlocks.towerTranslucent) {
+                                towerTranslucent++;
+                            } else if (b == TFBlocks.underBrick) {
+                                underBrick++;
+                            } else if (b == TFBlocks.fluffyCloud) {
+                                fluffyCloud++;
+                            } else if (b == TFBlocks.giantCobble) {
+                                giantCobble++;
+                            } else if (b == TFBlocks.giantLog) {
+                                giantLog++;
+                            } else if (b == TFBlocks.giantLeaves) {
+                                giantLeaves++;
+                            } else if (b == Blocks.mob_spawner) {
+                                spawner++;
+                            } else if (b == Blocks.chest || b == Blocks.trapped_chest) {
+                                chest++;
+                            } else if (b == Blocks.packed_ice) {
+                                packedIce++;
+                            } else if (b == Blocks.ice) {
+                                ice++;
+                            } else if (b == TFBlocks.forceField) {
+                                forceField++;
+                            } else if (b == TFBlocks.castleBlock) {
+                                castleBlock++;
+                            } else if (b == TFBlocks.deadrock) {
+                                deadrock++;
+                            } else if (b == TFBlocks.thorns || b == TFBlocks.burntThorns) {
+                                thorns++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeLog) {
+                                wtLog++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.strippedWorldTreeLog) {
+                                wtStripped++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreePlanks) {
+                                wtPlanks++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeLeaves) {
+                                wtLeaves++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeFruit) {
+                                wtFruit++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeGlowLog) {
+                                wtGlowLog++;
+                            } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeHangingLeaves) {
+                                wtHang++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv scan] radius=%d chunks=%d mazestone=%d towerWood=%d towerTranslucent=%d underBrick=%d fluffyCloud=%d giantCobble=%d giantLog=%d giantLeaves=%d spawner=%d chest=%d packedIce=%d ice=%d forceField=%d castleBlock=%d deadrock=%d thorns=%d worldTreeLog=%d strippedWorldTreeLog=%d worldTreePlanks=%d worldTreeLeaves=%d worldTreeFruit=%d worldTreeGlowLog=%d worldTreeHangingLeaves=%d",
+                radius, chunks, mazestone, towerWood, towerTranslucent, underBrick, fluffyCloud, giantCobble, giantLog,
+                giantLeaves, spawner, chest, packedIce, ice, forceField, castleBlock, deadrock, thorns, wtLog, wtStripped,
+                wtPlanks, wtLeaves, wtFruit, wtGlowLog, wtHang));
+    }
+
+    /**
+     * Audit of Twilight Oak canopy blocks against the lake and the preset Dark Forest cells.
+     * Counts TFBlocks.log / TFBlocks.leaves with meta 1 (Twilight Oak canopy blocks) in a square of
+     * chunks and classifies them by location.
+     */
+    private void oak(ICommandSender sender, String[] args) {
+        if (args.length < 3 || args.length > 4) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        int centerChunkX = parseIntBounded(sender, args[1], -30000000, 30000000);
+        int centerChunkZ = parseIntBounded(sender, args[2], -30000000, 30000000);
+        int radius = args.length == 4 ? parseIntBounded(sender, args[3], 0, 8) : 2;
+        VariationChunkProvider wrapper = limitedMapWrapper(sender);
+        if (wrapper == null) {
+            return;
+        }
+        PresetBiomeManager manager = wrapper.getPresetManager();
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int chunks = 0;
+        int oakLog = 0;
+        int oakLeaves = 0;
+        int logInLake = 0;
+        int logNearLake = 0;
+        int logDarkCell = 0;
+        int logOther = 0;
+        int leafInLake = 0;
+        int leafNearLake = 0;
+        int leafDarkCell = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int cx = centerChunkX + dx;
+                int cz = centerChunkZ + dz;
+                Chunk chunk = cps.provideChunk(cx, cz);
+                if (chunk == null) {
+                    continue;
+                }
+                chunks++;
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        int wx = (cx << 4) + lx;
+                        int wz = (cz << 4) + lz;
+                        for (int y = 1; y < 250; y++) {
+                            Block b = chunk.getBlock(lx, y, lz);
+                            if (b != TFBlocks.log && b != TFBlocks.leaves) {
+                                continue;
+                            }
+                            if (chunk.getBlockMetadata(lx, y, lz) != 1) {
+                                continue;
+                            }
+                            boolean leaf = b == TFBlocks.leaves;
+                            boolean inLake = manager.isLakeWaterAt(wx, wz);
+                            boolean nearLake = inLake || manager.isNearLakeAt(wx, wz, 12.0);
+                            BiomeGenBase raw = manager.getUnwarpedPresetBiome(wx, wz);
+                            boolean darkCell = raw == TFBiomeBase.darkForest || raw == TFBiomeBase.darkForestCenter;
+                            if (leaf) {
+                                oakLeaves++;
+                                if (inLake) {
+                                    leafInLake++;
+                                } else if (nearLake) {
+                                    leafNearLake++;
+                                } else if (darkCell) {
+                                    leafDarkCell++;
+                                }
+                            } else {
+                                oakLog++;
+                                if (inLake) {
+                                    logInLake++;
+                                } else if (nearLake) {
+                                    logNearLake++;
+                                } else if (darkCell) {
+                                    logDarkCell++;
+                                } else {
+                                    logOther++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv oak] checked=%d chunks=%d radius=%d oakLog=%d oakLeaves=%d logInLake=%d logNearLake12=%d logDarkForestCell=%d logOther=%d leafInLake=%d leafNearLake12=%d leafDarkForestCell=%d",
+                chunks, chunks, radius, oakLog, oakLeaves, logInLake, logNearLake, logDarkCell, logOther,
+                leafInLake, leafNearLake, leafDarkCell));
+    }
+
+    /**
+     * Diagnostic for the World Tree axe stripping: runs the same {@code stripLog} logic that the
+     * axe right-click uses at the given position and reports block names and bark drops.
+     */
+    private void strip(ICommandSender sender, String[] args) {
+        if (args.length != 4) {
+            throw new WrongUsageException(getCommandUsage(sender));
+        }
+        int x = parseIntBounded(sender, args[1], -30000000, 30000000);
+        int y = parseIntBounded(sender, args[2], 0, 255);
+        int z = parseIntBounded(sender, args[3], -30000000, 30000000);
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        cps.provideChunk(x >> 4, z >> 4);
+        Block before = tf.getBlock(x, y, z);
+        int dropped = danrp408.twilight_world_variations.block.BlockWorldTreeLog.stripLog(tf, x, y, z, tf.rand);
+        Block after = tf.getBlock(x, y, z);
+        int barkItems = 0;
+        for (Object o : tf.loadedEntityList) {
+            if (o instanceof net.minecraft.entity.item.EntityItem) {
+                ItemStack stack = ((net.minecraft.entity.item.EntityItem) o).getEntityItem();
+                if (stack != null && stack.getItem() == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeBark) {
+                    barkItems += stack.stackSize;
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv strip] pos=(%d,%d,%d) before=%s after=%s droppedBark=%d barkItemsInWorld=%d",
+                x, y, z, before == null ? "null" : before.getUnlocalizedName(),
+                after == null ? "null" : after.getUnlocalizedName(), dropped, barkItems));
+    }
+
+    /** Counts the shapeless World Tree recipes (planks from logs, sticks from planks, paper from bark). */
+    private void recipe(ICommandSender sender) {
+        int planks = 0;
+        int sticks = 0;
+        int paper = 0;
+        for (Object o : net.minecraft.item.crafting.CraftingManager.getInstance().getRecipeList()) {
+            if (!(o instanceof net.minecraft.item.crafting.ShapelessRecipes)) {
+                continue;
+            }
+            ItemStack out = ((net.minecraft.item.crafting.IRecipe) o).getRecipeOutput();
+            if (out == null || out.getItem() == null) {
+                continue;
+            }
+            if (out.getItem() == Item.getItemFromBlock(danrp408.twilight_world_variations.content.WorldTreeContent.worldTreePlanks)) {
+                planks++;
+            } else if (out.getItem() == Items.stick) {
+                sticks++;
+            } else if (out.getItem() == Items.paper) {
+                paper++;
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv recipe] shapelessPlanksOutputs=%d shapelessStickOutputs=%d shapelessPaperOutputs=%d",
+                planks, sticks, paper));
+    }
+
+    /** Diagnostic: where a player arriving in the Twilight Forest dimension would be placed. */
+    private void arrive(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null || !(tf.provider.worldChunkMgr instanceof PresetBiomeManager)) {
+            say(sender, "[twv arrive] target=none (not LIMITED_MAP in this world)");
+            return;
+        }
+        int[] s = danrp408.twilight_world_variations.world.LimitedMapArrival.findCentreArrival(tf);
+        if (s == null) {
+            say(sender, "[twv arrive] target=none (no dry open natural ground found on the central continent)");
+            return;
+        }
+        Block ground = tf.getBlock(s[0], s[1] - 1, s[2]);
+        Block up = tf.getBlock(s[0], s[1], s[2]);
+        double dist = Math.sqrt((s[0] - danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreX()) * (s[0] - danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreX())
+                + (s[2] - danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreZ()) * (s[2] - danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreZ()));
+        say(sender, String.format(Locale.ROOT,
+                "[twv arrive] target=(%d,%d,%d) groundY=%d ground=%s above=%s distanceFromTreeCenter=%.1f",
+                s[0], s[1], s[2], s[1] - 1, ground == null ? "null" : ground.getUnlocalizedName(),
+                up == null ? "null" : up.getUnlocalizedName(), dist));
+    }
+
+    /** Diagnostic: audits the clearing around the World Tree (foreign trees / World Tree height). */
+    private void clearing(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null || !(tf.provider.worldChunkMgr instanceof PresetBiomeManager)) {
+            say(sender, "[twv clearing] radius=0 foreignTreeBlocks=0 (not LIMITED_MAP)");
+            return;
+        }
+        int cx0 = danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreX();
+        int cz0 = danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreZ();
+        int r = (int) Math.ceil(danrp408.twilight_world_variations.world.WorldTreeGenerator.CLEARING_RADIUS);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int chunks = 0;
+        for (int cx = (cx0 - r) >> 4; cx <= (cx0 + r) >> 4; cx++) {
+            for (int cz = (cz0 - r) >> 4; cz <= (cz0 + r) >> 4; cz++) {
+                cps.provideChunk(cx, cz);
+                chunks++;
+            }
+        }
+        int foreign = 0;
+        int foreignLog = 0;
+        int wtLog = 0;
+        int wtLeaves = 0;
+        int wtFruit = 0;
+        int wtGlowLog = 0;
+        int wtHang = 0;
+        int stairs = 0;
+        int starBloom = 0;
+        int glowGrass = 0;
+        int moonLily = 0;
+        int vanillaFlowers = 0;
+        int glow = 0;
+        int maxY = 0;
+        for (int x = cx0 - r; x <= cx0 + r; x++) {
+            for (int z = cz0 - r; z <= cz0 + r; z++) {
+                if (!danrp408.twilight_world_variations.world.WorldTreeGenerator.isInsideClearing(x, z)) {
+                    continue;
+                }
+                for (int y = 1; y <= 250; y++) {
+                    Block b = tf.getBlock(x, y, z);
+                    if (danrp408.twilight_world_variations.world.WorldTreeClearing.isForeignTreeBlock(b)) {
+                        foreign++;
+                        if (b == twilightforest.block.TFBlocks.log || b == Blocks.log || b == Blocks.log2) {
+                            foreignLog++;
+                        }
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeLog) {
+                        wtLog++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeLeaves) {
+                        wtLeaves++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeFruit) {
+                        wtFruit++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeGlowLog) {
+                        wtGlowLog++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeHangingLeaves) {
+                        wtHang++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeStairs) {
+                        stairs++;
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.starBloom) {
+                        starBloom++;
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.glowGrass) {
+                        glowGrass++;
+                    } else if (b == danrp408.twilight_world_variations.content.WorldTreeContent.moonLily) {
+                        moonLily++;
+                    } else if (b == Blocks.red_flower || b == Blocks.yellow_flower) {
+                        vanillaFlowers++;
+                    } else if (b == Blocks.glowstone) {
+                        glow++;
+                        if (y > maxY) {
+                            maxY = y;
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv clearing] radius=%d centre=(%d,%d) chunks=%d foreignTreeBlocks=%d foreignLogs=%d worldTreeLog=%d worldTreeGlowLog=%d worldTreeLeaves=%d worldTreeFruit=%d worldTreeHangingLeaves=%d glowstone=%d maxY=%d worldTreeStairs=%d starBloom=%d glowGrass=%d moonLily=%d vanillaFlowers=%d",
+                r, cx0, cz0, chunks, foreign, foreignLog, wtLog, wtGlowLog, wtLeaves, wtFruit, wtHang, glow, maxY,
+                stairs, starBloom, glowGrass, moonLily, vanillaFlowers));
+    }
+
+    /** Diagnostic for the G14 World Tree entrance, spiral staircase in the trunk and first-limb tunnel. */
+    private void entrance(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv entrance] centre=(0,0) baseY=0 no world");
+            return;
+        }
+        int cx = danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreX();
+        int cz = danrp408.twilight_world_variations.world.WorldTreeGenerator.getCentreZ();
+        int baseY = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastBaseY();
+        int ex = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastEntranceX();
+        int ey = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastEntranceY();
+        int ez = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastEntranceZ();
+        int bx = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastBranchAirX();
+        int by = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastBranchAirY();
+        int bz = danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastBranchAirZ();
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        cps.provideChunk(cx >> 4, cz >> 4);
+        Block e = tf.getBlock(ex, ey, ez);
+        Block ef = tf.getBlock(ex, ey - 1, ez);
+        Block b = tf.getBlock(bx, by, bz);
+        Block bf = tf.getBlock(bx, by - 1, bz);
+        int stairCount = 0;
+        int stairYMin = 9999;
+        int stairYMax = -1;
+        int stairMetaMask = 0;
+        for (int x = cx - 7; x <= cx + 7; x++) {
+            for (int z = cz - 7; z <= cz + 7; z++) {
+                for (int y = 1; y <= 250; y++) {
+                    if (tf.getBlock(x, y, z) == danrp408.twilight_world_variations.content.WorldTreeContent.worldTreeStairs) {
+                        stairCount++;
+                        stairYMin = Math.min(stairYMin, y);
+                        stairYMax = Math.max(stairYMax, y);
+                        stairMetaMask |= (1 << (tf.getBlockMetadata(x, y, z) & 3));
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv entrance] centre=(%d,%d) baseY=%d entrance=(%d,%d,%d) entranceBlock=%s entranceFloor=%s branchTunnel=(%d,%d,%d) branchTunnelBlock=%s branchTunnelFloor=%s stairsFound=%d stairsRange=[%d..%d] stairsReported=%d stairsMetaMask=%d floraReported=%d",
+                cx, cz, baseY, ex, ey, ez, e == null ? "null" : e.getUnlocalizedName(),
+                ef == null ? "null" : ef.getUnlocalizedName(), bx, by, bz,
+                b == null ? "null" : b.getUnlocalizedName(), bf == null ? "null" : bf.getUnlocalizedName(), stairCount,
+                stairYMin, stairYMax, danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastStairsCount(),
+                stairMetaMask, danrp408.twilight_world_variations.world.WorldTreeGenerator.getLastFloraPlaced()));
+    }
+
+    /** Diagnostic for the TF magic map icons in LIMITED_MAP: feature-chunk lookups and map data entries. */
+    private void mapaudit(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null || !(tf.provider.worldChunkMgr instanceof PresetBiomeManager)) {
+            say(sender, "[twv mapaudit] manager=no featureChunks=0 added=0 mismatched=0 mapIcons=0 afterCheck=0");
+            return;
+        }
+        PresetBiomeManager m = (PresetBiomeManager) tf.provider.worldChunkMgr;
+        java.util.List<int[]> found = new java.util.ArrayList<int[]>();
+        for (int cx = -48; cx <= 48; cx++) {
+            for (int cz = -48; cz <= 48; cz++) {
+                if (m.isInFeatureChunk(tf, cx << 4, cz << 4)) {
+                    found.add(new int[] { cx, cz });
+                }
+            }
+        }
+        twilightforest.TFMagicMapData md = new twilightforest.TFMagicMapData("tvw_map_audit");
+        md.scale = 4;
+        md.xCenter = 0;
+        md.zCenter = 0;
+        md.dimension = (byte) TwilightForestMod.dimensionID;
+        int added = 0;
+        int mismatched = 0;
+        int outOfRange = 0;
+        StringBuilder mism = new StringBuilder();
+        for (int[] c : found) {
+            int cx = c[0];
+            int cz = c[1];
+            int bx = cx << 4;
+            int bz = cz << 4;
+            int relX = (bx - md.xCenter) >> md.scale;
+            int relZ = (bz - md.zCenter) >> md.scale;
+            if (relX < -64 || relX > 64 || relZ < -64 || relZ > 64) {
+                outOfRange++;
+            }
+            twilightforest.TFFeature nearest = twilightforest.TFFeature.getNearestFeature(cx, cz, tf);
+            twilightforest.TFFeature expected = m.getFeatureAt(bx, bz, tf);
+            if (nearest != expected) {
+                mismatched++;
+                if (mism.length() < 200) {
+                    mism.append("(").append(cx).append(",").append(cz).append(")exp=").append(expected.featureID)
+                            .append("got=").append(nearest == null ? "null" : Integer.toString(nearest.featureID)).append(" ");
+                }
+            }
+            md.addFeatureToMap(nearest, bx, bz, false);
+            added++;
+        }
+        int mapIcons = md.featuresVisibleOnMap.size();
+        int afterCheck = -1;
+        String checkError = "none";
+        try {
+            md.checkExistingFeatures(tf);
+            afterCheck = md.featuresVisibleOnMap.size();
+        } catch (Throwable e) {
+            checkError = e.toString();
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv mapaudit] manager=%s featureChunks=%d added=%d mismatched=%d outOfMapRange=%d mapIcons=%d afterCheck=%d checkError=%s",
+                m.getClass().getSimpleName(), found.size(), added, mismatched, outOfRange, mapIcons, afterCheck,
+                checkError));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < md.featuresVisibleOnMap.size() && i < 10; i++) {
+            net.minecraft.world.storage.MapData.MapCoord mc = md.featuresVisibleOnMap.get(i);
+            sb.append("[").append(mc.iconSize & 255).append("@").append((int) mc.centerX).append(",")
+                    .append((int) mc.centerZ).append("] ");
+        }
+        say(sender, "[twv mapaudit] icons=" + sb.toString());
+        if (mism.length() > 0) {
+            say(sender, "[twv mapaudit] mismatches=" + mism.toString());
+        }
+        // Real TF updateMapData path with a fake player standing on the arrival spot near the centre.
+        int realIcons = -1;
+        String realErr = "none";
+        StringBuilder realList = new StringBuilder();
+        try {
+            net.minecraftforge.common.util.FakePlayer fp = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(tf);
+            fp.setPosition(3.0D, 33.0D, -10.0D);
+            twilightforest.TFMagicMapData md2 = new twilightforest.TFMagicMapData("tvw_map_audit_real");
+            md2.scale = 4;
+            md2.xCenter = 0;
+            md2.zCenter = 0;
+            md2.dimension = (byte) TwilightForestMod.dimensionID;
+            for (int tick = 0; tick < 96; tick++) {
+                ((twilightforest.item.ItemTFMagicMap) twilightforest.item.TFItems.magicMap).updateMapData(tf, fp, md2);
+            }
+            realIcons = md2.featuresVisibleOnMap.size();
+            for (int i = 0; i < md2.featuresVisibleOnMap.size() && i < 8; i++) {
+                net.minecraft.world.storage.MapData.MapCoord mc = md2.featuresVisibleOnMap.get(i);
+                realList.append("[").append(mc.iconSize & 255).append("@").append((int) mc.centerX).append(",")
+                        .append((int) mc.centerZ).append("] ");
+            }
+        } catch (Throwable e) {
+            realErr = e.toString();
+        }
+        say(sender, "[twv mapaudit] realUpdate icons=" + realIcons + " err=" + realErr + " list=" + realList.toString());
+        // G16: simulate a magic map centred far away (2048, -2048), then apply the recentre fix.
+        int farIcons = -1;
+        int fixedIcons = -1;
+        String farErr = "none";
+        try {
+            net.minecraftforge.common.util.FakePlayer fp = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(tf);
+            fp.setPosition(3.0D, 33.0D, -10.0D);
+            twilightforest.TFMagicMapData md3 = new twilightforest.TFMagicMapData("tvw_map_audit_far");
+            md3.scale = 4;
+            md3.xCenter = 2048;
+            md3.zCenter = -2048;
+            md3.dimension = (byte) TwilightForestMod.dimensionID;
+            java.util.Arrays.fill(md3.colors, (byte) 1);
+            for (int tick = 0; tick < 96; tick++) {
+                ((twilightforest.item.ItemTFMagicMap) twilightforest.item.TFItems.magicMap).updateMapData(tf, fp, md3);
+            }
+            farIcons = md3.featuresVisibleOnMap.size();
+            boolean changed = danrp408.twilight_world_variations.world.LimitedMapMagicMapFix.recenter(md3);
+            int zeroColors = 0;
+            for (int i = 0; i < md3.colors.length; i++) {
+                if (md3.colors[i] != 0) zeroColors++;
+            }
+            for (int tick = 0; tick < 96; tick++) {
+                ((twilightforest.item.ItemTFMagicMap) twilightforest.item.TFItems.magicMap).updateMapData(tf, fp, md3);
+            }
+            fixedIcons = md3.featuresVisibleOnMap.size();
+            say(sender, "[twv mapaudit] recenterSim farIcons=" + farIcons + " changed=" + changed + " nonZeroColorsAfterClear=" + zeroColors + " centreAfter=(" + md3.xCenter + "," + md3.zCenter + ") fixedIcons=" + fixedIcons);
+        } catch (Throwable e) {
+            farErr = e.toString();
+            say(sender, "[twv mapaudit] recenterSim error=" + farErr);
+        }
+    }
+
+    /** G17 SKYLANDS audit: cell keep table, special cells with their guaranteed subsidiary spots, land/void samples and (optionally) structure generation checks. */
+    private void skylands(ICommandSender sender, String[] args) {
+        int searchRadius = args.length >= 2 ? parseIntBounded(sender, args[1], 0, 24) : 4;
+        int verifyCount = args.length >= 3 ? parseIntBounded(sender, args[2], 0, 8) : 0;
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv skylands] cells=0 keptCells=0 vanishedCells=0 specialCells=0 specialSubsidiary=0 manager=no (Twilight Forest dimension unavailable)");
+            return;
+        }
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        IChunkProvider current = cps.currentChunkProvider;
+        Object wm = tf.getWorldChunkManager();
+        if (!(wm instanceof SkylandsBiomeManager)) {
+            say(sender, String.format(Locale.ROOT,
+                    "[tvw skylands] cells=0 keptCells=0 vanishedCells=0 specialCells=0 specialSubsidiary=0 manager=no wm=%s",
+                    wm == null ? "null" : wm.getClass().getName()));
+            return;
+        }
+        SkylandsBiomeManager m = (SkylandsBiomeManager) wm;
+        int cells = 0;
+        int keptCells = 0;
+        int vanishedCells = 0;
+        int specialCells = 0;
+        int specialSubsidiary = 0;
+        java.util.List<int[]> specials = new java.util.ArrayList<int[]>();
+        int[] keptSampleCell = null;
+        int[] vanishedSampleCell = null;
+        for (int rx = -searchRadius; rx <= searchRadius; rx++) {
+            for (int rz = -searchRadius; rz <= searchRadius; rz++) {
+                SkylandsBiomeManager.CellInfo c = m.cellInfo(rx, rz);
+                cells++;
+                if (c.kept) {
+                    keptCells++;
+                } else {
+                    vanishedCells++;
+                }
+                if (c.special) {
+                    specialCells++;
+                    if (c.subsidiaryFeatureId > 0) {
+                        specialSubsidiary++;
+                    }
+                    specials.add(new int[] { rx, rz });
+                } else if (c.kept && keptSampleCell == null) {
+                    keptSampleCell = new int[] { rx, rz };
+                } else if (!c.kept && vanishedSampleCell == null) {
+                    vanishedSampleCell = new int[] { rx, rz };
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv skylands] cells=%d keptCells=%d vanishedCells=%d specialCells=%d specialSubsidiary=%d keepChance=%d%% searchRadius=%d manager=SkylandsBiomeManager",
+                cells, keptCells, vanishedCells, specialCells, specialSubsidiary, m.getKeepChancePercent(), searchRadius));
+        int shown = 0;
+        for (int[] rc : specials) {
+            if (shown++ >= 12) {
+                break;
+            }
+            SkylandsBiomeManager.CellInfo c = m.cellInfo(rc[0], rc[1]);
+            int mainLookup = TFFeature.getFeatureDirectlyAt(c.mainChunkX, c.mainChunkZ, tf).featureID;
+            int subLookup = TFFeature.getFeatureDirectlyAt(c.subsidiaryChunkX, c.subsidiaryChunkZ, tf).featureID;
+            say(sender, String.format(Locale.ROOT,
+                    "[twv skylands] special cell=(%d,%d) mainFeature=%d mainLookup=%d mainChunk=(%d,%d) subsidiaryFeature=%d subsidiaryLookup=%d subsidiaryChunk=(%d,%d) kept=%s",
+                    c.regionX, c.regionZ, c.originalFeatureId, mainLookup, c.mainChunkX, c.mainChunkZ,
+                    c.subsidiaryFeatureId, subLookup, c.subsidiaryChunkX, c.subsidiaryChunkZ, c.kept));
+        }
+        if (keptSampleCell != null) {
+            SkylandsBiomeManager.CellInfo c = m.cellInfo(keptSampleCell[0], keptSampleCell[1]);
+            try {
+                Chunk ch = cps.provideChunk(c.mainChunkX, c.mainChunkZ);
+                if (ch != null) {
+                    int[] st = scanChunkLand(ch);
+                    say(sender, String.format(Locale.ROOT,
+                            "[twv skylands] sample kind=kept cell=(%d,%d) feature=%d chunk=(%d,%d) nonAir=%d landColumns=%d minY=%d maxY=%d water=%d streamBiomeColumns=%d lakeBiomeColumns=%d",
+                            c.regionX, c.regionZ, c.originalFeatureId, c.mainChunkX, c.mainChunkZ, st[0], st[1], st[2], st[3], st[4], st[5], st[6]));
+                }
+            } catch (RuntimeException e) {
+                say(sender, "[twv skylands] sample kind=kept cell=(" + c.regionX + "," + c.regionZ + ") error="
+                        + e.getClass().getName() + ": " + e.getMessage());
+            }
+        }
+        if (vanishedSampleCell != null) {
+            SkylandsBiomeManager.CellInfo c = m.cellInfo(vanishedSampleCell[0], vanishedSampleCell[1]);
+            try {
+                Chunk ch = cps.provideChunk(c.mainChunkX, c.mainChunkZ);
+                if (ch != null) {
+                    int[] st = scanChunkLand(ch);
+                    int lookup = TFFeature.getFeatureDirectlyAt(c.mainChunkX, c.mainChunkZ, tf).featureID;
+                    say(sender, String.format(Locale.ROOT,
+                            "[twv skylands] sample kind=vanished cell=(%d,%d) feature=%d lookup=%d chunk=(%d,%d) nonAir=%d landColumns=%d minY=%d maxY=%d water=%d streamBiomeColumns=%d lakeBiomeColumns=%d",
+                            c.regionX, c.regionZ, c.originalFeatureId, lookup, c.mainChunkX, c.mainChunkZ, st[0], st[1], st[2], st[3], st[4], st[5], st[6]));
+                }
+            } catch (RuntimeException e) {
+                say(sender, "[twv skylands] sample kind=vanished cell=(" + c.regionX + "," + c.regionZ + ") error="
+                        + e.getClass().getName() + ": " + e.getMessage());
+            }
+        }
+        VariationChunkProvider wrapper = current instanceof VariationChunkProvider ? (VariationChunkProvider) current : null;
+        if (verifyCount > 0 && wrapper != null) {
+            int verified = 0;
+            for (int[] rc : specials) {
+                if (verified >= verifyCount) {
+                    break;
+                }
+                verified++;
+                SkylandsBiomeManager.CellInfo c = m.cellInfo(rc[0], rc[1]);
+                String mainSbb = "none";
+                String subSbb = "none";
+                String err = "none";
+                try {
+                    populateForStructureCheck(cps, c.mainChunkX, c.mainChunkZ, wrapper);
+                    StructureBoundingBox box = wrapper.getStructureBoxAt((c.mainChunkX << 4) + 8, (c.mainChunkZ << 4) + 8);
+                    if (box != null) {
+                        mainSbb = String.format(Locale.ROOT, "x[%d..%d]y[%d..%d]z[%d..%d]", box.minX, box.maxX, box.minY, box.maxY, box.minZ, box.maxZ);
+                    }
+                    populateForStructureCheck(cps, c.subsidiaryChunkX, c.subsidiaryChunkZ, wrapper);
+                    StructureBoundingBox box2 = wrapper.getStructureBoxAt((c.subsidiaryChunkX << 4) + 8, (c.subsidiaryChunkZ << 4) + 8);
+                    if (box2 != null) {
+                        subSbb = String.format(Locale.ROOT, "x[%d..%d]y[%d..%d]z[%d..%d]", box2.minX, box2.maxX, box2.minY, box2.maxY, box2.minZ, box2.maxZ);
+                    }
+                } catch (RuntimeException e) {
+                    err = e.getClass().getName() + ": " + e.getMessage();
+                    LOGGER.error("[twv skylands] structure verification failed for special cell ({}, {})", rc[0], rc[1], e);
+                }
+                say(sender, String.format(Locale.ROOT,
+                        "[twv skylands] verify cell=(%d,%d) mainFeature=%d mainChunk=(%d,%d) mainSBB=%s subsidiaryFeature=%d subsidiaryChunk=(%d,%d) subsidiarySBB=%s error=%s",
+                        c.regionX, c.regionZ, c.originalFeatureId, c.mainChunkX, c.mainChunkZ, mainSbb,
+                        c.subsidiaryFeatureId, c.subsidiaryChunkX, c.subsidiaryChunkZ, subSbb, err));
+            }
+        }
+    }
+
+    private static void populateForStructureCheck(ChunkProviderServer cps, int targetX, int targetZ, VariationChunkProvider wrapper) {
+        int padding = 2;
+        for (int dx = -padding; dx <= padding; dx++) {
+            for (int dz = -padding; dz <= padding; dz++) {
+                cps.provideChunk(targetX + dx, targetZ + dz);
+            }
+        }
+        cps.populate(cps, targetX, targetZ);
+        cps.provideChunk(targetX, targetZ);
+    }
+
+    /** Returns {nonAir, landColumns, minY, maxY, waterBlocks, streamBiomeColumns} for a chunk. */
+    private static int[] scanChunkLand(Chunk ch) {
+        int nonAir = 0;
+        int landColumns = 0;
+        int minY = 256;
+        int maxY = -1;
+        int water = 0;
+        int streamBiomeColumns = 0;
+        int lakeBiomeColumns = 0;
+        byte streamId = (byte) TFBiomeBase.stream.biomeID;
+        byte lakeId = (byte) TFBiomeBase.tfLake.biomeID;
+        byte[] biomes = ch.getBiomeArray();
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                boolean column = false;
+                for (int y = 0; y <= 255; y++) {
+                    Block b = ch.getBlock(lx, y, lz);
+                    if (b == Blocks.air) {
+                        continue;
+                    }
+                    nonAir++;
+                    column = true;
+                    if (b == Blocks.water) {
+                        water++;
+                    }
+                    if (y < minY) {
+                        minY = y;
+                    }
+                    if (y > maxY) {
+                        maxY = y;
+                    }
+                }
+                if (column) {
+                    landColumns++;
+                }
+                if (biomes != null && lz * 16 + lx < biomes.length) {
+                    byte biomeId = biomes[lz * 16 + lx];
+                    if (biomeId == streamId) {
+                        streamBiomeColumns++;
+                    } else if (biomeId == lakeId) {
+                        lakeBiomeColumns++;
+                    }
+                }
+            }
+        }
+        return new int[] { nonAir, landColumns, minY, maxY, water, streamBiomeColumns, lakeBiomeColumns };
+    }
+
+    private static String t(String key, Object... args) {
+        String pattern = StatCollector.translateToLocal(key);
+        return args.length == 0 ? pattern : String.format(Locale.ROOT, pattern, args);
+    }
+
+    private static void say(ICommandSender sender, String line) {
+        sender.addChatMessage(new ChatComponentText(line));
+        LOGGER.info("[twv] {}", line);
+    }
+}

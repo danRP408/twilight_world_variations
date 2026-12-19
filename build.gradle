@@ -1,0 +1,122 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven {
+            name = "forge"
+            url = "https://maven.minecraftforge.net/"
+        }
+    }
+    dependencies {
+        classpath ('com.anatawa12.forge:ForgeGradle:1.2-1.1.+') {
+            changing = true
+        }
+    }
+}
+
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+apply plugin: 'forge'
+
+// These settings allow you to choose what version of Java you want to be compatible with. Forge 1.7.10 runs on Java 6 to 8.
+// Note: 1.8 is used here because current Eclipse/JDT releases no longer support source level 1.6.
+sourceCompatibility = 1.8
+targetCompatibility = 1.8
+
+version = project.version
+group = project.group
+
+minecraft {
+    version = project.minecraft_version + "-" + project.forge_version
+    runDir = "run"
+}
+
+dependencies {
+    // GTNH Twilight Forest 2.8.9 (MC 1.7.10) is the only required mod dependency.
+    // The upstream jar is a Multi-Release jar: its META-INF/versions/21 classes cannot be parsed by the
+    // ASM 5.0.3 shipped with Forge 1.7.10 (FML 7.99), which makes FML ignore the whole jar. The "-fml-runtime"
+    // copy is the same jar with only META-INF/versions/** removed and Multi-Release dropped from the manifest,
+    // so the downgraded Java 8 classes (class file major 52) are used. See README "开发与实机验收".
+    compile files('libs/TwilightForest-2.8.9-fml-runtime.jar')
+    // GTNH Twilight Forest 2.8.9 is built with GTNH's modern Java syntax toolchain
+    // (JvmDowngrader). Its downgraded classes still extend Java 8 stub classes from
+    // jvmdowngrader-java-api. Use the official "downgraded-8" artifact (class file major <= 52)
+    // so it runs on the Java 8 used by the Forge 1.7.10 dev runtime.
+    compile files('libs/jvmdowngrader-java-api-1.3.5-downgraded-8.jar')
+}
+
+processResources {
+    // This will ensure that this task is redone when the versions change.
+    inputs.property "version", project.version
+    inputs.property "mcversion", project.minecraft.version
+
+    // Replace values in only mcmod.info.
+    filesMatching('mcmod.info') {
+        // Replace version and mcversion.
+        expand 'version':project.version, 'mcversion':project.minecraft.version
+    }
+}
+
+// Ensures that the encoding of source files is set to UTF-8, see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
+tasks.withType(JavaCompile) {
+    options.encoding = "UTF-8"
+}
+
+// This task creates a .jar file containing the source code of this mod.
+task sourcesJar(type: Jar, dependsOn: classes) {
+    classifier = "sources"
+    from sourceSets.main.allSource
+}
+
+// This task creates a .jar file containing a deobfuscated version of this mod, for other developers to use in a development environment.
+task devJar(type: Jar) {
+    classifier = "dev"
+    from sourceSets.main.output
+}
+
+// Creates the listed artifacts on building the mod.
+artifacts {
+    archives sourcesJar
+    archives devJar
+}
+
+// 生成可直接装进游戏的 jar。
+// 注意：reobf 的产物写在 build/libs/twilight_world_variations-<version>.jar，
+// 之后只要再跑 jar 任务（例如 runClient 触发）就会被覆盖回 MCP 名，
+// 装进真实游戏会 NoSuchFieldError。所以这里把它复制到 dist/ 固定下来。
+// 用法：gradlew clean release
+task release(type: Copy, dependsOn: 'build') {
+    from("$buildDir/libs") {
+        include "twilight_world_variations-${project.version}.jar"
+    }
+    into "$projectDir/dist"
+    rename { "twilight_world_variations-${project.version}.jar" }
+    doLast {
+        println "release jar -> ${projectDir}/dist/twilight_world_variations-${project.version}.jar"
+    }
+}
+
+// This block configures any maven publications you want to make.
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+        // Add any other artifacts here that you would like to publish!
+            artifact(jar) {
+                builtBy build
+            }
+            artifact(sourcesJar) {
+                builtBy sourcesJar
+            }
+            artifact(devJar) {
+                builtBy devJar
+            }
+        }
+    }
+
+    // This block selects the repositories you want to publish to.
+    repositories {
+        // Add the repositories you want to publish to here.
+    }
+}

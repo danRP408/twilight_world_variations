@@ -1,0 +1,39 @@
+# mac os
+.DS_Store
+
+# forge / gradle
+.gradle
+build/
+out/
+classes/
+run/
+
+# eclipse 
+*.launch
+.settings
+.classpath
+.project
+eclipse
+
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# vscode
+
+.settings/
+.vscode/
+bin/
+.classpath
+
+# build output: dist/ holds the release jar and is tracked on purpose
+
+# internal development records (not part of the public source tree)
+_reference/
+_tools/
+_reference/
+docs/
+tools/
+*.log
+.dsh/

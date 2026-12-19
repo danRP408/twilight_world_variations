@@ -1,0 +1,29 @@
+# Twilight World Variations - English (US)
+commands.twv.usage=/twv info | /twv probe <chunkX> <chunkZ> [radius] | /twv coast <chunkX> <chunkZ> [radius] | /twv water <chunkX> <chunkZ> [radius] | /twv oak <chunkX> <chunkZ> [radius] | /twv strip <x> <y> <z> | /twv recipe | /twv lake
+commands.twv.info.header=Twilight World Variations v%s - diagnostics
+commands.twv.info.dimension=Dimension: %s (%s)
+commands.twv.info.configured=Configured variation: %s
+commands.twv.info.active=Active generation: %s
+commands.twv.info.active.none=not available (no world)
+commands.twv.info.active.wrapped=TwilightWorldVariations[%s] -> TwilightLevelSource
+commands.twv.info.active.normal=untouched Twilight Forest generation (no variation wrapper)
+commands.twv.info.worldtree=World Tree: enabled=%s, attempted=%s, generated=%s, applied=%s (LIMITED_MAP only)
+commands.twv.info.limitedmap=LIMITED_MAP: sizeChunks=%s (%s chunks each side of centre, min 129), seeded 80x80-chunk themed-package shuffle (4 corner themes move as whole packages, neutral packages including the Twilight Lake shuffle independently), 21 preset features, Final Castle on a deadrock plateau ringed by Thornlands, World Tree at center; edge twilight-forest rim width (limitedMap.edgeForestWidth) and coastline roughness (limitedMap.coastRoughness) are configurable, terrain-stage water at Y=30 with the outermost shore flush, decorative ponds keep their natural level, twilight oaks stay out of the lake and the dark forest
+commands.twv.info.skylands=SKYLANDS: cellSizeChunks=%s, islandChance=%s%%, radiusMin=%s, radiusMax=%s, islandDepth=%s
+commands.twv.info.debug=debugLogging=%s
+
+# World Tree
+tile.worldTreeLog.name=World Tree Log
+tile.worldTreeGlowLog.name=World Tree Glowing Log
+tile.strippedWorldTreeLog.name=Stripped World Tree Log
+tile.worldTreePlanks.name=World Tree Planks
+tile.worldTreeLeaves.name=World Tree Leaves
+tile.worldTreeFruit.name=World Tree Fruit
+tile.worldTreeHangingLeaves.name=World Tree Hanging Leaves
+item.worldTreeBark.name=World Tree Bark
+
+# G14 stairs and magical flora
+tile.worldTreeStairs.name=World Tree Stairs
+tile.starBloom.name=Star Bloom
+tile.glowGrass.name=Glow Grass
+tile.moonLily.name=Moon Lily

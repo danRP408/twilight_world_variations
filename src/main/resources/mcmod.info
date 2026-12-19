@@ -1,0 +1,16 @@
+[
+{
+  "modid": "twilight_world_variations",
+  "name": "Twilight World Variations",
+  "description": "World generation add-on for GTNH Twilight Forest on Minecraft 1.7.10: floating-island SKYLANDS world and preset LIMITED_MAP continent with a World Tree.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "url": "https://github.com/danRP408/twilight_world_variations",
+  "updateUrl": "",
+  "authorList": ["danrp408"],
+  "credits": "Built for GTNH Twilight Forest. See NOTICE.md / LICENSE (LGPL-2.1).",
+  "logoFile": "",
+  "screenshots": [],
+  "dependencies": ["TwilightForest"]
+}
+]
