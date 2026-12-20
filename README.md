@@ -46,6 +46,17 @@
   - 每世界放置一次（`WorldSavedData` 标记）；打开开关后玩家在暮色维度靠近/加载到该区域时由服务端 tick 处理器约每 32 tick 检查并自动放置；`/twv boss gen` 可对 LIMITED_MAP 或 SKYLANDS 强制生成城堡区域并放置，`/twv boss simulate` 可用临时假玩家验证靠近生成。
   - 适用于存在终焉城堡的任意世界变体（LIMITED_MAP / SKYLANDS / NORMAL）；渲染沿用 TF 的 `ModelTFKobold` / `RenderTFKobold`。
 
+### 娜迦技能（仅 1.7.10，模仿高版本）
+
+1.7.10 原版娜迦只具备形式上的停顿与寻路加速，没有高版本完整的冲撞/凝视/再生/愤怒冲撞。本模组在服务端接管 `EntityTFNaga` 的更新（参考高版本 TeamTwilight 的 `Naga`、`NagaMovementPattern`、`NagaSmashGoal`），实现以下四个独立技能，每项在 `main.cfg` 中都有单独开关（默认均开启）：
+
+- **冲撞** `nagaCharge.enabled`：绕圈后短暂停住，把面部快速转向玩家（30°/tick），随后沿锁定方向快速直线冲锋（0.85 格/tick），冲撞路径上**破坏任何可破坏方块**（包括黑曜石；基岩、液体、空气等不可破坏物质除外，遵循 `mobGriefing`）。只有娜迦处于冲撞状态且是头部冲撞命中时才会触发盾牌击晕；普通近战和身体节段攻击不算冲撞。
+  - 玩家用 **Tinkers' Defense** 盾牌（Heater Shield / Round Shield，经 Battlegear2 / Backhand）成功格挡冲撞时：娜迦沿远离玩家方向被击退（7 tick 滑动，合计约 2.08 格）；受到 **4 点伤害**并**眩晕 3 秒（60 tick）**，眩晕期间无法移动/攻击/伤害玩家，头顶每 2 tick 出现一圈 **16 个 `crit` 暴击粒子**（共 31 圈）；玩家被朝远离娜迦方向**击退但不受伤害**；盾牌恰好消耗 **5 点耐久**（生存模式按格挡前 `InfiTool.Damage` 归一化为 +5，创造模式不扣）。
+- **凝视** `nagaGaze.enabled`：短暂停顿结束时，如果玩家位于娜迦头顶上方（玩家 `boundingBox.minY` 高于娜迦 `boundingBox.maxY`），娜迦停在原地凝视，隔空随机破坏玩家脚周围以及**双脚正下方的方块**（高处平台会被拆掉使玩家坠落），同时娜迦周围出现 `crit` 粒子；凝视结束后进入冲撞。
+- **再生** `nagaRegeneration.enabled`：30 秒（600 tick）内未受到伤害后，每 20 tick 恢复 1 点生命值，并随生命值上升按高版本公式缓慢增长身体节段（生成新节段）；关闭后不会自动回血或再生增长。
+- **愤怒冲撞** `nagaAngryCharge.enabled`：生命值低于 75% 时，娜迦在停顿阶段按高版本公式掷骰决定本次冲撞是否变为愤怒冲撞：`chance = clamp((1 - health/maxHealth - 0.25) + difficultyId * 0.05, 0, 0.5)`，当 `random * 0.75 < chance` 时触发；75% 及以上概率为 0，血量越低（以及难度越高）概率越大，最高 50%。愤怒期间娜迦保持红色受伤高亮（近似高版本头部红温，作用于整个娜迦模型含头部）并在头顶每 2 tick 散发 `angryVillager` 愤怒粒子。愤怒冲撞**无法被盾牌格挡**；若玩家举盾格挡，玩家仍受到 **4 点伤害**，盾牌被破盾（额外损失 10 点 Tinkers 原始耐久、破盾音效与粒子，并在屏幕下方物品栏上方显示红色文字提示与秒数倒计时（不发送聊天栏消息）），并且 **10 秒（200 tick）内无法使用盾牌**（期间服务端持续清除其格挡状态，任何伤害都无法用该盾牌格挡）；未举盾时被愤怒冲撞命中同样受到 4 点伤害并被击退。
+- 兼容性：不修改 TwilightForest 类文件；通过 Forge `LivingUpdateEvent` 接管娜迦服务端更新，死亡、和平模式交还原版处理（保留掉落、trophy、死亡动画与和平重生生成器），身体节段通过反射调用原版 `setSegmentsPerHealth` / `ensureBodySegments` / `moveSegments` 更新。未安装 Tinkers' Defense / Battlegear2 / Backhand 时反射自动失效，模组仍正常加载，只是盾牌相关反馈不可用。
+
 ---
 
 ## 安装与运行要求
@@ -82,6 +93,10 @@
 | `worldTreeFlora` | `vanillaFlowerWeight` / `starBloomWeight` / `glowGrassWeight` / `moonLilyWeight` | `30` / `20` / `14` / `14` | 世界树下花草权重（0 禁用该种类） |
 | `worldTreeFlora` | `plantsPerTree` | `450` | 每棵世界树地面花草目标数量（0–2000，半径 8–70 格自然地面） |
 | `finalBoss` | `enabled` | `false` | 打开后在终焉高原城堡紫色力场亭的“Final Boss Here”告示牌上方放置 Final Boss Spawner（`tile.TFBossSpawner:9`）；玩家靠近时（非和平难度）生成命名 `Final Boss`、1024 点生命值的狗头人并移除生成器；每世界放置一次 |
+| `nagaCharge` | `enabled` | `true` | 冲撞：短暂停顿并转向玩家后快速直线冲锋，破坏路径上任何可破坏方块（含黑曜石）；被 Tinkers' Defense 盾牌格挡时娜迦被击退、受 4 点伤害并眩晕 3 秒、头顶每 2 tick 一圈 16 个暴击（crit）粒子；玩家被击退但不受伤；盾牌恰好消耗 5 点耐久（仅冲撞命中被挡时击晕，普通近战不击晕） |
+| `nagaGaze` | `enabled` | `true` | 凝视：玩家在娜迦上方较高处时，娜迦停在原地隔空破坏玩家脚周围及正下方的方块，使玩家坠落 |
+| `nagaRegeneration` | `enabled` | `true` | 再生：30 秒未受伤后每 20 tick 回复 1 点生命值，并随生命值缓慢增长身体节段；关闭后不回血、不增长 |
+| `nagaAngryCharge` | `enabled` | `true` | 愤怒冲撞：血量低于 75% 时按概率（血量越低/难度越高越大，最高 50%）将冲撞变为愤怒冲撞；红色高亮 + 头顶愤怒粒子；不可盾挡，举盾仍受 4 点伤害且盾牌被破盾并禁用 10 秒 |
 
 ## 命令（OP / 服务端控制台）
 
@@ -96,6 +111,7 @@
 | `skylands [搜索格半径≤24] [验证特殊格数≤8]` | SKYLANDS 特征格保留统计、特殊格/附属结构映射、保留/消失样本、结构 SBB 验证 |
 | `strip <x> <y> <z>` / `recipe` | 剥皮诊断 / 无序配方统计 |
 | `mapaudit` | 魔法地图特征/图标审计（LIMITED_MAP） |
+| `nagastun <setup\|setupcharge\|setupmelee\|setupbreak\|setupangry\|setupgaze\|setupregen\|setupnature\|chance\|status\|cleanup>` | 娜迦技能服务端集成测试辅助：`setup` 强制普通冲撞命中举盾测试玩家，`setupmelee` 普通近战被挡不击晕，`setupbreak` 冲撞穿过 3×3 含黑曜石墙验证破块，`setupangry` 愤怒冲撞举盾破盾测试，`setupgaze` 高处平台凝视拆脚下方块，`setupregen` 再生回血与节段增长，`setupnature` 从默认状态观察自然 AI 循环（绕圈→停顿转向→凝视/冲撞），`chance` 打印不同血量比例下的愤怒冲撞概率，`status` 输出状态机/血量/耐久/击退/粒子计数，`cleanup` 清理测试实体 |
 | `boss [gen\|simulate]` | Final Boss Spawner 审计：`[twv boss] enabled=… gazeboFound=… signFound=… sign=(…) spawnerPos=(…) spawnerBlock=tile.TFBossSpawner:9 tileEntity=TileEntityFinalBossSpawner tileEntityOk=… placedNow=… alreadyPlaced=… reason=…`；`gen` 强制生成城堡力场亭区域并放置；`simulate` 用临时假玩家靠近生成器并 tick 一次验证生成 |
 | `boss pregen` / `boss ticktest` | `pregen` 仅生成/填充终焉城堡力场亭区块（不放置，LIMITED_MAP 或 SKYLANDS）；`ticktest` 用临时假玩家向 FML 总线发送 ServerTickEvent 验证自动放置路径 |
 | `skyfloat <chunkX> <chunkZ> <radius>` | SKYLANDS 边缘树/木质审计：扫描半径内 `Material.wood` 的 26 邻接连通组，报告木质方块总数、岛外木块数、悬空木/叶组 |
@@ -115,7 +131,7 @@
 
 ## 路线图与当前状态
 
-- 已完成（Minecraft 1.7.10，0.1.1-1.7.10）：NORMAL / SKYLANDS / LIMITED_MAP 三种世界变体；LIMITED_MAP 预设大陆、世界树与极光环、世界树方块/花草/楼梯走道、传送落点、魔法地图图标与性能优化；SKYLANDS 保留 TF 特征网格的浮岛世界（特殊格 + 附属结构、禁裂谷/溪流/湖泊群系、保留小水洼、树与结构裁剪修复、边缘树保护与悬浮树木/悬浮石块清理）；`finalBoss.enabled` 开关：终焉高原城堡紫色力场亭告示牌上方放置 Final Boss Spawner（`tile.TFBossSpawner:9`），玩家靠近时生成命名 `Final Boss`、1024 点生命值的狗头人（每世界一次）。
+- 已完成（Minecraft 1.7.10，0.1.1-1.7.10）：NORMAL / SKYLANDS / LIMITED_MAP 三种世界变体；LIMITED_MAP 预设大陆、世界树与极光环、世界树方块/花草/楼梯走道、传送落点、魔法地图图标与性能优化；SKYLANDS 保留 TF 特征网格的浮岛世界（特殊格 + 附属结构、禁裂谷/溪流/湖泊群系、保留小水洼、树与结构裁剪修复、边缘树保护与悬浮树木/悬浮石块清理）；`finalBoss.enabled` 开关：终焉高原城堡紫色力场亭告示牌上方放置 Final Boss Spawner（`tile.TFBossSpawner:9`），玩家靠近时生成命名 `Final Boss`、1024 点生命值的狗头人（每世界一次）；`nagaCharge.enabled`、`nagaGaze.enabled`、`nagaRegeneration.enabled`、`nagaAngryCharge.enabled` 四个独立开关（默认均开启）：冲撞（停顿转向→快速直线冲锋，可破坏任何可破坏方块，含黑曜石；被 Tinkers' Defense 盾牌格挡时娜迦击退约 2.08 格、受 4 点伤害并眩晕 3 秒、头顶 16 个 crit 粒子环共 31 圈，玩家被击退但不受伤害，盾牌恰好消耗 5 点耐久；仅冲撞命中被挡时击晕）、凝视（玩家在头顶高处时隔空破坏其脚下与周围方块）、再生（30 秒未受伤后每 20 tick 回复 1 点生命值并缓慢增长身体节段）、愤怒冲撞（血量低于 75% 后按血量与难度概率触发，红色高亮与愤怒粒子，不可盾挡，举盾仍受 4 点伤害且破盾并禁用盾牌 10 秒）。
 - **计划后续（高版本，尚未开始）**：Forge 1.20.1 / Neoforge 1.21.1，仅包含 LIMITED_MAP（按[需求文档](需求文档.md)）。
 - **未实现/待定（1.7.10 需求中遗留）**：大陆外围“粗环”可调开关（当前为海洋+海岸）、蘑菇城堡内饰/居民、湖心探索、新版巫妖塔等。
 - **已知限制**：材质需要人工重画；开发阶段没有图形客户端全程验收，部分观感/可走性（如楼梯朝向、极光渲染、浮岛树冠边缘）依赖实机确认；世界树只在新建世界时生成。

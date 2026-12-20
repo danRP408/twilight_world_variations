@@ -44,8 +44,15 @@ public class TwilightWorldVariations {
         LOGGER.info("[TwilightWorldVariations] preInit: active configured variation = {}", ModConfig.variation);
     }
 
+    /** Client-server channel for HUD-only notices (shield broken countdown). */
+    public static cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper NETWORK;
+
     @EventHandler
     public void init(FMLInitializationEvent event) {
+        NETWORK = cpw.mods.fml.common.network.NetworkRegistry.INSTANCE.newSimpleChannel(MODID);
+        NETWORK.registerMessage(danrp408.twilight_world_variations.network.NagaShieldLockMessage.Handler.class,
+                danrp408.twilight_world_variations.network.NagaShieldLockMessage.class, 0,
+                cpw.mods.fml.relauncher.Side.CLIENT);
         MinecraftForge.EVENT_BUS.register(VariationProviderSwitcher.INSTANCE);
         danrp408.twilight_world_variations.content.WorldTreeContent.registerRecipes();
         // LIMITED_MAP: every arrival in the Twilight Forest dimension lands on the central continent.
@@ -62,12 +69,19 @@ public class TwilightWorldVariations {
         // when a player is in the Twilight Forest dimension; the spawner tile entity then spawns
         // the boss when approached.
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
+        // High-version-inspired Naga skills (charge/gaze/regeneration/angry charge): Forge LivingHurtEvent / LivingUpdateEvent listeners.
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.NagaSkillHandler.INSTANCE);
         cpw.mods.fml.common.FMLCommonHandler.instance().bus()
                 .register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
         // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).
         if (cpw.mods.fml.common.FMLCommonHandler.instance().getSide().isClient()) {
             MinecraftForge.EVENT_BUS.register(new danrp408.twilight_world_variations.client.WorldTreeAuroraRenderer());
             danrp408.twilight_world_variations.client.ClientRenderers.register();
+            // HUD-only notice above the hotbar (shield broken + countdown); listens to render + client tick.
+            danrp408.twilight_world_variations.client.NagaShieldHudHandler nagaShieldHud =
+                    new danrp408.twilight_world_variations.client.NagaShieldHudHandler();
+            MinecraftForge.EVENT_BUS.register(nagaShieldHud);
+            cpw.mods.fml.common.FMLCommonHandler.instance().bus().register(nagaShieldHud);
         }
         applyAuroraGlow();
         installCanopyGuards();

@@ -26,12 +26,21 @@ public final class ModConfig {
     public static final String AURORA = "aurora";
     public static final String FLORA = "worldTreeFlora";
     public static final String FINAL_BOSS = "finalBoss";
+    public static final String NAGA_CHARGE = "nagaCharge";
+    public static final String NAGA_GAZE = "nagaGaze";
+    public static final String NAGA_REGENERATION = "nagaRegeneration";
+    public static final String NAGA_ANGRY_CHARGE = "nagaAngryCharge";
 
     public static WorldVariation variation = WorldVariation.NORMAL;
     public static boolean debugLogging = false;
     public static boolean worldTreeEnabled = true;
     /** Spawn one kobold named "Final Boss" with 1024 health points inside the Final Castle purple force-field gazebo. */
     public static boolean finalBossEnabled = false;
+    /** High-version-inspired Naga skills; each has its own enable switch in main.cfg. */
+    public static boolean nagaChargeEnabled = true;
+    public static boolean nagaGazeEnabled = true;
+    public static boolean nagaRegenerationEnabled = true;
+    public static boolean nagaAngryChargeEnabled = true;
     public static int limitedMapSizeChunks = 129;
     public static int limitedMapEdgeForestWidth = 148;
     public static int limitedMapCoastRoughness = 28;
@@ -93,6 +102,32 @@ public final class ModConfig {
         Property finalBossProp = cfg.get(FINAL_BOSS, "enabled", false, finalBossComment);
         finalBossProp.comment = finalBossComment;
         finalBossEnabled = finalBossProp.getBoolean(false);
+        String nagaChargeComment = "Naga charge skill: the Naga briefly stops, turns its face towards the player, then charges forward quickly and destroys any destroyable block in its path. If a Tinkers' Defense shield (Heater Shield or Round Shield, via Battlegear2 and Backhand) blocks the charge, the Naga is knocked back, takes 4 damage, is stunned for 3 seconds with a ring of critical-hit particles above its head, the player is knocked back without taking damage, and the shield loses 5 durability. Default: true.";
+        Property nagaChargeProp = cfg.get(NAGA_CHARGE, "enabled", true, nagaChargeComment);
+        nagaChargeProp.comment = nagaChargeComment;
+        nagaChargeEnabled = nagaChargeProp.getBoolean(true);
+        String nagaGazeComment = "Naga gaze skill: when the player is high above the Naga, the Naga destroys blocks around and directly under the player's feet from a distance while staring at the player. Default: true.";
+        Property nagaGazeProp = cfg.get(NAGA_GAZE, "enabled", true, nagaGazeComment);
+        nagaGazeProp.comment = nagaGazeComment;
+        nagaGazeEnabled = nagaGazeProp.getBoolean(true);
+        String nagaRegenerationComment = "Naga regeneration: after 30 seconds (600 ticks) without taking damage, the Naga gradually regenerates health (1 point every 20 ticks) and its body segments slowly regrow as its health rises. Default: true.";
+        Property nagaRegenerationProp = cfg.get(NAGA_REGENERATION, "enabled", true, nagaRegenerationComment);
+        nagaRegenerationProp.comment = nagaRegenerationComment;
+        nagaRegenerationEnabled = nagaRegenerationProp.getBoolean(true);
+        String nagaAngryChargeComment = "Naga angry charge: when the Naga's health is below 75%, its charge may turn into an angry charge; the lower its health (and the higher the difficulty) the more likely it is, up to a 50% chance. During the angry state its head glows red and angry particles appear above it. Shields cannot block an angry charge; if the player tries to block with a shield, the player still takes 4 damage, the shield is broken and cannot be used for 10 seconds. Default: true.";
+        Property nagaAngryChargeProp = cfg.get(NAGA_ANGRY_CHARGE, "enabled", true, nagaAngryChargeComment);
+        nagaAngryChargeProp.comment = nagaAngryChargeComment;
+        nagaAngryChargeEnabled = nagaAngryChargeProp.getBoolean(true);
+        // Migration: the old shield-stun configuration category was removed when its behaviour
+        // became part of the charge skill. Drop it from existing config files on the next load.
+        for (String categoryName : cfg.getCategoryNames().toArray(new String[0])) {
+            if ("nagashieldstun".equalsIgnoreCase(categoryName)) {
+                ConfigCategory obsolete = cfg.getCategory(categoryName);
+                if (obsolete != null) {
+                    cfg.removeCategory(obsolete);
+                }
+            }
+        }
 
         limitedMapSizeChunks = readInt(cfg, LIMITED_MAP, "sizeChunks", 129, 129, 1025,
                 "Side length of the square continent in chunks (odd, min 129, max 1025; even values are rounded up to the next odd number). The fixed 5x5 preset covers 80x80 chunks (640 blocks from the centre); the coast lies at 640 + edgeForestWidth +/- coastRoughness blocks from the centre (defaults 148 / 28 give 760-816). 129 chunks (64 chunks each side of centre) leave room for the default preset, rim and open ocean; the effective coast is clipped at half of sizeChunks in blocks.");
@@ -148,12 +183,13 @@ public final class ModConfig {
         } catch (RuntimeException e) {
             LOGGER.warn("[TwilightWorldVariations] Could not save main.cfg: {}", e.toString());
         }
-        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false)",
+        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false), nagaCharge.enabled={} (default true), nagaGaze.enabled={} (default true), nagaRegeneration.enabled={} (default true), nagaAngryCharge.enabled={} (default true)",
                 cfg.getConfigFile().getAbsolutePath(), variation, debugLogging, worldTreeEnabled, limitedMapSizeChunks,
                 limitedMapEdgeForestWidth, limitedMapCoastRoughness, skylandsCellChunks, skylandsRadiusMin,
                 skylandsRadiusMax, skylandsChancePercent, skylandsIslandDepth, auroraRingRadius, auroraVisibleRange,
                 worldTreeFloraEnabled, floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight,
-                floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled);
+                floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled, nagaChargeEnabled, nagaGazeEnabled,
+                nagaRegenerationEnabled, nagaAngryChargeEnabled);
     }
 
     private static int readInt(Configuration cfg, String category, String key, int defaultValue, int min, int max,

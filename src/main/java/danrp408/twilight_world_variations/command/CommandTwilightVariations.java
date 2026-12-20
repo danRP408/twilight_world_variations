@@ -146,6 +146,10 @@ public class CommandTwilightVariations extends CommandBase {
             floatall(sender, args);
             return;
         }
+        if ("nagastun".equalsIgnoreCase(args[0])) {
+            nagastun(sender, args);
+            return;
+        }
         throw new WrongUsageException(getCommandUsage(sender));
     }
 
@@ -2000,6 +2004,306 @@ public class CommandTwilightVariations extends CommandBase {
                 "[twv floatall] centerChunk=(%d,%d) radius=%d blocks=%d components=%d smallDetached=%d smallDetachedBlocks=%d largestDetached=%d popFailures=%d sample=[%s]",
                 centerX, centerZ, radius, blocks.size(), components, smallDetached, smallDetachedBlocks, largest,
                 popFailures, sample));
+    }
+
+    // ---------------------------------------------------------------------
+    // High-version Naga skills test helper (/twv nagastun <mode>)
+    // ---------------------------------------------------------------------
+    private static net.minecraft.entity.player.EntityPlayer twvNagaTestPlayer;
+    private static twilightforest.entity.boss.EntityTFNaga twvNagaTestNaga;
+    private static double twvNagaStartX;
+    private static double twvNagaStartY;
+    private static double twvNagaStartZ;
+    private static float twvNagaStartHealth;
+    private static String twvNagaTestMode = "none";
+
+    private static String twvFmt(double v) {
+        return String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    private static String twvFmt3(double x, double y, double z) {
+        return String.format(Locale.ROOT, "(%.3f,%.3f,%.3f)", x, y, z);
+    }
+
+    private static String twvNagaStateName(twilightforest.entity.boss.EntityTFNaga naga) {
+        danrp408.twilight_world_variations.world.NagaSkillHandler.NagaState st =
+                danrp408.twilight_world_variations.world.NagaSkillHandler.getState(naga);
+        return st == null ? "ORIGINAL" : st.state.name();
+    }
+
+    /**
+     * Server-side integration test helper for the Naga skills. Modes:
+     *   setup / setupcharge : normal charge into a Tinkers' Defense shield block
+     *   setupangry          : angry charge into a Tinkers' Defense shield block
+     *   setupgaze           : player standing on a stone platform high above the Naga, gaze/crumble
+     *   setupregen          : Naga at 83 health with 600 ticks since damage, regeneration + segment regrowth
+     *   chance              : prints the high-version angry-charge probability at several health ratios
+     *   status / cleanup
+     */
+    private void nagastun(ICommandSender sender, String[] args) {
+        String mode = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "status";
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv nagastun-status] found=false error=no-twilight-world");
+            return;
+        }
+        if ("cleanup".equals(mode)) {
+            boolean removedNaga = false;
+            boolean removedPlayer = false;
+            try {
+                if (twvNagaTestNaga != null) {
+                    twvNagaTestNaga.setDead();
+                    removedNaga = true;
+                }
+            } catch (Throwable t) {
+                LOGGER.warn("[twv nagastun] cleanup naga: {}", t.toString());
+            }
+            try {
+                if (twvNagaTestPlayer != null) {
+                    tf.playerEntities.remove(twvNagaTestPlayer);
+                    twvNagaTestPlayer.setDead();
+                    removedPlayer = true;
+                }
+            } catch (Throwable t) {
+                LOGGER.warn("[twv nagastun] cleanup player: {}", t.toString());
+            }
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (tf.getBlock(dx, 111, dz) == Blocks.stone) {
+                        tf.setBlock(dx, 111, dz, Blocks.air, 0, 2);
+                    }
+                }
+            }
+            // Remove the charge-breaking test wall at z=8 (if any blocks remain).
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dy = 100; dy <= 102; dy++) {
+                    net.minecraft.block.Block b = tf.getBlock(dx, dy, 8);
+                    if (b == Blocks.stone || b == Blocks.obsidian) {
+                        tf.setBlock(dx, dy, 8, Blocks.air, 0, 2);
+                    }
+                }
+            }
+            twvNagaTestNaga = null;
+            twvNagaTestPlayer = null;
+            twvNagaTestMode = "none";
+            say(sender, "[twv nagastun-cleanup] removedNaga=" + removedNaga + " removedTestPlayer=" + removedPlayer);
+            return;
+        }
+        if ("status".equals(mode)) {
+            twilightforest.entity.boss.EntityTFNaga naga = twvNagaTestNaga;
+            net.minecraft.entity.player.EntityPlayer player = twvNagaTestPlayer;
+            if (naga == null || player == null) {
+                say(sender, "[twv nagastun-status] found=false");
+                say(sender, "[twv nagastun-status] found=false");
+                return;
+            }
+            danrp408.twilight_world_variations.world.NagaSkillHandler.NagaState st =
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getState(naga);
+            ItemStack offhand = danrp408.twilight_world_variations.world.NagaSkillHandler.getOffhandItem(player);
+            int footX = (int) Math.floor(player.posX);
+            int footY = (int) Math.floor(player.boundingBox.minY - 0.01D);
+            int footZ = (int) Math.floor(player.posZ);
+            net.minecraft.block.Block footBlock = tf.getBlock(footX, footY, footZ);
+            say(sender, String.format(Locale.ROOT,
+                    "[twv nagastun-status] found=true mode=%s enabled=[charge=%s,gaze=%s,regen=%s,angry=%s] state=%s stateCounter=%d angryChosen=%s stunned=%s stunTicks=%d nagaHealth=%.1f nagaStartHealth=%.1f nagaDisplacement=%s nagaPos=%s nagaYaw=%.1f nagaTicksExisted=%d nagaSegments=%d nagaLoaded=%s nagaIsDead=%s worldTime=%d critRings=%d angryBursts=%d blocksDestroyed=%d chargeShieldStuns=%d angryShieldBreaks=%d playerHealth=%.1f shieldRawDamage=%d shieldRawTotal=%d shieldLockoutTicks=%d shieldBlocking=%s playerVelocity=%s playerPos=%s footBlock=%s target=%s",
+                    twvNagaTestMode, ModConfig.nagaChargeEnabled, ModConfig.nagaGazeEnabled,
+                    ModConfig.nagaRegenerationEnabled, ModConfig.nagaAngryChargeEnabled,
+                    twvNagaStateName(naga), st == null ? -1 : st.stateCounter,
+                    st != null && st.angryChosen, danrp408.twilight_world_variations.world.NagaSkillHandler.isStunned(naga),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getStunTicks(naga),
+                    naga.getHealth(), twvNagaStartHealth,
+                    twvFmt3(naga.posX - twvNagaStartX, naga.posY - twvNagaStartY, naga.posZ - twvNagaStartZ),
+                    twvFmt3(naga.posX, naga.posY, naga.posZ), naga.rotationYaw, naga.ticksExisted,
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getSegmentCount(naga),
+                    naga.worldObj.loadedEntityList.contains(naga), naga.isDead, tf.getTotalWorldTime(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getCritRingsSpawned(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getAngryParticleBursts(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getBlocksDestroyed(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getChargeShieldStuns(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getAngryShieldBreaks(),
+                    player.getHealth(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getToolRawDamage(offhand),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getToolTotalDurability(offhand),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getShieldLockoutTicks(player),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.isBlockingWithTinkersShield(player),
+                    twvFmt3(player.motionX, player.motionY, player.motionZ),
+                    twvFmt3(player.posX, player.posY, player.posZ),
+                    footBlock == null ? "null" : footBlock.getUnlocalizedName(),
+                    st == null || st.target == null ? "none" : st.target.getCommandSenderName()));
+            return;
+        }
+        if ("chance".equals(mode)) {
+            try {
+                twilightforest.entity.boss.EntityTFNaga temp = new twilightforest.entity.boss.EntityTFNaga(tf);
+                StringBuilder sb = new StringBuilder();
+                float max = temp.getMaxHealth();
+                float[] ratios = new float[] { 1.0F, 0.8F, 0.75F, 0.6F, 0.5F, 0.3F, 0.1F };
+                for (float ratio : ratios) {
+                    temp.setHealth(max * ratio);
+                    sb.append(String.format(Locale.ROOT, " %.2f->%.3f", ratio,
+                            danrp408.twilight_world_variations.world.NagaSkillHandler.getAngryChargeChance(temp)));
+                }
+                say(sender, "[twv nagastun-chance] maxHealth=" + twvFmt(max) + " difficulty="
+                        + tf.difficultySetting + " chances(healthRatio->chance)=" + sb.toString().trim());
+            } catch (Throwable t) {
+                say(sender, "[twv nagastun-chance] error=" + t.toString());
+            }
+            return;
+        }
+        try {
+            // clean previous test entities
+            if (twvNagaTestNaga != null) {
+                twvNagaTestNaga.setDead();
+                twvNagaTestNaga = null;
+            }
+            if (twvNagaTestPlayer != null) {
+                tf.playerEntities.remove(twvNagaTestPlayer);
+                twvNagaTestPlayer.setDead();
+                twvNagaTestPlayer = null;
+            }
+            if (!ModConfig.nagaChargeEnabled && !ModConfig.nagaGazeEnabled && !ModConfig.nagaRegenerationEnabled
+                    && !ModConfig.nagaAngryChargeEnabled) {
+                say(sender, "[twv nagastun-setup] result=unavailable reason=all-naga-skills-disabled");
+                return;
+            }
+            tf.getChunkFromChunkCoords(0, 0);
+            for (int ccx = -2; ccx <= 2; ccx++) {
+                for (int ccz = -2; ccz <= 2; ccz++) {
+                    try {
+                        tf.theChunkProviderServer.provideChunk(ccx, ccz);
+                    } catch (RuntimeException t) {
+                        LOGGER.warn("[tvw nagastun] could not load chunk ({},{}): {}", ccx, ccz, t.toString());
+                    }
+                }
+            }
+            boolean shieldMode = "setup".equals(mode) || "setupcharge".equals(mode) || "setupangry".equals(mode)
+                    || "setupmelee".equals(mode);
+            net.minecraft.entity.player.EntityPlayerMP player;
+            twilightforest.entity.boss.EntityTFNaga naga;
+            if ("setupgaze".equals(mode)) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        tf.setBlock(dx, 111, dz, Blocks.stone, 0, 2);
+                    }
+                }
+                player = twvCreateTestPlayer(server, tf, 0.5D, 112.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 2.5D, 100.0D, 0.5D);
+                twvNagaTestMode = "gaze";
+                NagaSkillHandlerDebugProxy.debugForceGaze(naga, player);
+            } else if ("setupregen".equals(mode)) {
+                player = twvCreateTestPlayer(server, tf, 6.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 0.5D);
+                naga.setHealth(83.0F);
+                naga.ticksSinceDamaged = 600;
+                twvNagaTestMode = "regen";
+            } else if ("setupnature".equals(mode)) {
+                // Natural AI cycle on the ground near the test arena floor: CIRCLE -> INTIMIDATE -> CHARGE.
+                player = twvCreateTestPlayer(server, tf, 0.5D, 37.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 37.0D, 8.5D);
+                naga.rotationYaw = 180.0F;
+                naga.renderYawOffset = 180.0F;
+                twvNagaTestMode = "nature";
+            } else if ("setupmelee".equals(mode)) {
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 2.5D);
+                twvNagaTestMode = "melee";
+            } else if ("setupbreak".equals(mode)) {
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 10.5D);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dy = 100; dy <= 102; dy++) {
+                        tf.setBlock(dx, dy, 8, (dx == 0 && dy == 100) ? Blocks.obsidian : Blocks.stone, 0, 2);
+                    }
+                }
+                twvNagaTestMode = "break";
+                danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceCharge(naga, false);
+            } else {
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 3.5D);
+                twvNagaTestMode = "setupangry".equals(mode) ? "angry" : "charge";
+            }
+            twvNagaTestPlayer = player;
+            twvNagaTestNaga = naga;
+            twvNagaStartX = naga.posX;
+            twvNagaStartY = naga.posY;
+            twvNagaStartZ = naga.posZ;
+            twvNagaStartHealth = naga.getHealth();
+            if (shieldMode) {
+                ItemStack shield = danrp408.twilight_world_variations.world.NagaSkillHandler.createTestTinkersShield();
+                if (shield == null) {
+                    say(sender, "[twv nagastun-setup] result=unavailable reason=tinkers-defense-not-loaded");
+                    return;
+                }
+                boolean offhandSet = danrp408.twilight_world_variations.world.NagaSkillHandler.setPlayerOffhandForTest(player, shield);
+                boolean blockingSet = danrp408.twilight_world_variations.world.NagaSkillHandler.setPlayerShieldBlockingForTest(player, true);
+                if (!offhandSet || !blockingSet) {
+                    say(sender, "[twv nagastun-setup] result=unavailable reason=battlegear2-backhand-not-ready offhandSet="
+                            + offhandSet + " blockingSet=" + blockingSet);
+                    return;
+                }
+                if (!"setupmelee".equals(mode)) {
+                    boolean angry = "setupangry".equals(mode);
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceCharge(naga, angry);
+                }
+            }
+            danrp408.twilight_world_variations.world.NagaSkillHandler.NagaState st =
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getState(naga);
+            say(sender, String.format(Locale.ROOT,
+                    "[twv nagastun-setup] result=ran mode=%s spawned=%s state=%s nagaHealthBefore=%.1f playerHealthBefore=%.1f shieldRawDamageBefore=%d nagaPos=%s playerPos=%s",
+                    twvNagaTestMode, naga != null, st == null ? "none" : st.state.name(), twvNagaStartHealth,
+                    player.getHealth(),
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.getToolRawDamage(
+                            danrp408.twilight_world_variations.world.NagaSkillHandler.getOffhandItem(player)),
+                    twvFmt3(naga.posX, naga.posY, naga.posZ), twvFmt3(player.posX, player.posY, player.posZ)));
+        } catch (Throwable t) {
+            LOGGER.error("[tvw nagastun] setup failed", t);
+            say(sender, "[twv nagastun-setup] result=error error=" + t.getClass().getName() + ": " + t.getMessage());
+        }
+    }
+
+    /** Thin proxy to keep the command code readable when calling the new Naga controller hooks. */
+    private static final class NagaSkillHandlerDebugProxy {
+        static void debugForceGaze(twilightforest.entity.boss.EntityTFNaga naga,
+                net.minecraft.entity.player.EntityPlayer player) {
+            danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceGaze(naga, player);
+        }
+    }
+
+    private static net.minecraft.entity.player.EntityPlayerMP twvCreateTestPlayer(MinecraftServer server, WorldServer tf,
+            double x, double y, double z, float yaw) {
+        net.minecraft.entity.player.EntityPlayerMP player = new net.minecraft.entity.player.EntityPlayerMP(server, tf,
+                new com.mojang.authlib.GameProfile(java.util.UUID.fromString("00000000-0000-0000-0000-0000000003a3"), "twvNagaTest"),
+                new net.minecraft.server.management.ItemInWorldManager(tf));
+        player.dimension = TwilightForestMod.dimensionID;
+        player.setLocationAndAngles(x, y, z, yaw, 0.0F);
+        player.rotationYawHead = yaw;
+        player.renderYawOffset = yaw;
+        player.setHealth(player.getMaxHealth());
+        try {
+            for (java.lang.reflect.Field field : player.getClass().getDeclaredFields()) {
+                if (field.getType() == int.class
+                        && (field.getName().equals("field_147101_bU")
+                                || field.getName().toLowerCase(Locale.ROOT).contains("invulnerabledimension"))) {
+                    field.setAccessible(true);
+                    field.setInt(player, 0);
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("[tvw nagastun] could not clear player spawn invulnerability: {}", t.toString());
+        }
+        if (!tf.playerEntities.contains(player)) {
+            tf.playerEntities.add(player);
+        }
+        return player;
+    }
+
+    private static twilightforest.entity.boss.EntityTFNaga twvSpawnTestNaga(WorldServer tf, double x, double y, double z) {
+        twilightforest.entity.boss.EntityTFNaga naga = new twilightforest.entity.boss.EntityTFNaga(tf);
+        naga.setLocationAndAngles(x, y, z, 180.0F, 0.0F);
+        naga.setHomeArea(0, 100, 0, 46);
+        tf.spawnEntityInWorld(naga);
+        return naga;
     }
 
     private static String t(String key, Object... args) {
