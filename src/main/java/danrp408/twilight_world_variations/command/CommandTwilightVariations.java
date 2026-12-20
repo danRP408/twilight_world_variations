@@ -134,6 +134,14 @@ public class CommandTwilightVariations extends CommandBase {
             skylands(sender, args);
             return;
         }
+        if ("skyfloat".equalsIgnoreCase(args[0])) {
+            skyfloat(sender, args);
+            return;
+        }
+        if ("floatall".equalsIgnoreCase(args[0])) {
+            floatall(sender, args);
+            return;
+        }
         throw new WrongUsageException(getCommandUsage(sender));
     }
 
@@ -1458,6 +1466,330 @@ public class CommandTwilightVariations extends CommandBase {
             }
         }
         return new int[] { nonAir, landColumns, minY, maxY, water, streamBiomeColumns, lakeBiomeColumns };
+    }
+
+    /**
+     * Audit helper for SKYLANDS: generates/populates chunks around a center chunk and reports
+     * wood (log) connected components that have no solid non-wood neighbour anywhere (floating
+     * tree parts / trees whose trunk lost its ground). Params: centerChunkX centerChunkZ radiusChunks.
+     */
+    private void skyfloat(ICommandSender sender, String[] args) {
+        int centerX = args.length >= 2 ? parseIntBounded(sender, args[1], -30000, 30000) : 0;
+        int centerZ = args.length >= 3 ? parseIntBounded(sender, args[2], -30000, 30000) : 0;
+        int radius = args.length >= 4 ? parseIntBounded(sender, args[3], 0, 6) : 2;
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv skyfloat] centerChunk=(0,0) radius=0 woodBlocks=0 floatingComponents=0 floatingBlocks=0 error=no-twilight-world");
+            return;
+        }
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int popRadius = radius + 1;
+        int popFailures = 0;
+        for (int dx = -popRadius; dx <= popRadius; dx++) {
+            for (int dz = -popRadius; dz <= popRadius; dz++) {
+                try {
+                    cps.provideChunk(centerX + dx, centerZ + dz);
+                } catch (RuntimeException e) {
+                    popFailures++;
+                    LOGGER.error("[twv skyfloat] provide failed ({},{})", centerX + dx, centerZ + dz, e);
+                }
+            }
+        }
+        for (int dx = -popRadius; dx <= popRadius; dx++) {
+            for (int dz = -popRadius; dz <= popRadius; dz++) {
+                try {
+                    cps.populate(cps, centerX + dx, centerZ + dz);
+                } catch (RuntimeException e) {
+                    popFailures++;
+                    LOGGER.error("[twv skyfloat] populate failed ({},{})", centerX + dx, centerZ + dz, e);
+                }
+            }
+        }
+        int minX = (centerX - radius) << 4;
+        int maxX = ((centerX + radius + 1) << 4) - 1;
+        int minZ = (centerZ - radius) << 4;
+        int maxZ = ((centerZ + radius + 1) << 4) - 1;
+        java.util.HashSet<Long> wood = new java.util.HashSet<Long>();
+        int outsideIslandWoodBlocks = 0;
+        boolean skylandsManager = tf.getWorldChunkManager() instanceof SkylandsBiomeManager;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!tf.blockExists(x, 64, z)) {
+                    continue;
+                }
+                boolean columnOnIsland = !skylandsManager || danrp408.twilight_world_variations.world.SkylandsTransformer.isColumnOnIsland(tf,
+                        (SkylandsBiomeManager) tf.getWorldChunkManager(), x, z);
+                for (int y = 0; y <= 255; y++) {
+                    net.minecraft.block.Block b = tf.getBlock(x, y, z);
+                    if (b != null && b.getMaterial() == net.minecraft.block.material.Material.wood) {
+                        wood.add(encodePos(x, y, z));
+                        if (!columnOnIsland) {
+                            outsideIslandWoodBlocks++;
+                        }
+                    }
+                }
+            }
+        }
+        java.util.HashSet<Long> visited = new java.util.HashSet<Long>();
+        int components = 0;
+        int floatingComponents = 0;
+        int floatingBlocks = 0;
+        int boundaryComponents = 0;
+        String sample = "";
+        int[][] dirs = new int[26][3];
+        int dirCount = 0;
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oy = -1; oy <= 1; oy++) {
+                for (int oz = -1; oz <= 1; oz++) {
+                    if (ox != 0 || oy != 0 || oz != 0) {
+                        dirs[dirCount][0] = ox;
+                        dirs[dirCount][1] = oy;
+                        dirs[dirCount][2] = oz;
+                        dirCount++;
+                    }
+                }
+            }
+        }
+        for (Long start : wood) {
+            if (visited.contains(start)) {
+                continue;
+            }
+            components++;
+            java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<Long>();
+            java.util.ArrayList<Long> comp = new java.util.ArrayList<Long>();
+            queue.add(start);
+            visited.add(start);
+            boolean grounded = false;
+            boolean touchesBoundary = false;
+            while (!queue.isEmpty()) {
+                long key = queue.poll().longValue();
+                comp.add(key);
+                int x = decodeX(key);
+                int y = decodeY(key);
+                int z = decodeZ(key);
+                if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) {
+                    touchesBoundary = true;
+                }
+                for (int[] d : dirs) {
+                    int nx = x + d[0];
+                    int ny = y + d[1];
+                    int nz = z + d[2];
+                    if (ny < 0 || ny > 255) {
+                        continue;
+                    }
+                    net.minecraft.block.Block nb = tf.getBlock(nx, ny, nz);
+                    if (nb != null && nb != Blocks.air && nb.getMaterial() != net.minecraft.block.material.Material.wood
+                            && nb.isOpaqueCube()) {
+                        grounded = true;
+                    }
+                    long nk = encodePos(nx, ny, nz);
+                    if (wood.contains(nk) && visited.add(nk)) {
+                        queue.add(nk);
+                    }
+                }
+            }
+            if (!grounded) {
+                if (touchesBoundary) {
+                    boundaryComponents++;
+                } else {
+                    floatingComponents++;
+                    floatingBlocks += comp.size();
+                    if (sample.length() < 520) {
+                        long k = comp.get(0);
+                        int kx = decodeX(k);
+                        int ky = decodeY(k);
+                        int kz = decodeZ(k);
+                        net.minecraft.block.Block kb = tf.getBlock(kx, ky, kz);
+                        String below = "?";
+                        if (ky > 0) {
+                            net.minecraft.block.Block bb = tf.getBlock(kx, ky - 1, kz);
+                            below = bb == null ? "null" : bb.getUnlocalizedName();
+                        }
+                        sample += (sample.isEmpty() ? "" : "; ") + String.format(Locale.ROOT, "(%d,%d,%d)x%d[%s:%d below=%s]",
+                                kx, ky, kz, comp.size(), kb == null ? "null" : kb.getUnlocalizedName(), tf.getBlockMetadata(kx, ky, kz), below);
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv skyfloat] centerChunk=(%d,%d) radius=%d popRadius=%d woodBlocks=%d outsideIslandWoodBlocks=%d woodComponents=%d floatingComponents=%d floatingBlocks=%d boundaryUnchecked=%d popFailures=%d sample=[%s]",
+                centerX, centerZ, radius, popRadius, wood.size(), outsideIslandWoodBlocks, components, floatingComponents, floatingBlocks,
+                boundaryComponents, popFailures, sample));
+    }
+
+    private static long encodePos(int x, int y, int z) {
+        return ((long) (x + 30000000) << 34) | ((long) (z + 30000000) << 8) | (long) y;
+    }
+
+    private static int decodeX(long k) {
+        return (int) (k >> 34) - 30000000;
+    }
+
+    private static int decodeZ(long k) {
+        return (int) ((k >> 8) & 0x3FFFFFFL) - 30000000;
+    }
+
+    private static int decodeY(long k) {
+        return (int) (k & 0xFFL);
+    }
+
+    /**
+     * Audit helper for SKYLANDS: generates/populates chunks and reports small solid components
+     * (<= 250 blocks, 26-connected over all non-air blocks) that do not touch the scan boundary,
+     * e.g. floating stone/cobblestone ruin parts or stray decoration blocks below an island.
+     * Params: centerChunkX centerChunkZ radiusChunks.
+     */
+    private void floatall(ICommandSender sender, String[] args) {
+        int centerX = args.length >= 2 ? parseIntBounded(sender, args[1], -30000, 30000) : 0;
+        int centerZ = args.length >= 3 ? parseIntBounded(sender, args[2], -30000, 30000) : 0;
+        int radius = args.length >= 4 ? parseIntBounded(sender, args[3], 0, 4) : 2;
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv floatall] centerChunk=(0,0) radius=0 error=no-twilight-world");
+            return;
+        }
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int popRadius = radius + 1;
+        int popFailures = 0;
+        for (int dx = -popRadius; dx <= popRadius; dx++) {
+            for (int dz = -popRadius; dz <= popRadius; dz++) {
+                try {
+                    cps.provideChunk(centerX + dx, centerZ + dz);
+                } catch (RuntimeException e) {
+                    popFailures++;
+                    LOGGER.error("[twv floatall] provide failed ({},{})", centerX + dx, centerZ + dz, e);
+                }
+            }
+        }
+        for (int dx = -popRadius; dx <= popRadius; dx++) {
+            for (int dz = -popRadius; dz <= popRadius; dz++) {
+                try {
+                    cps.populate(cps, centerX + dx, centerZ + dz);
+                } catch (RuntimeException e) {
+                    popFailures++;
+                    LOGGER.error("[twv floatall] populate failed ({},{})", centerX + dx, centerZ + dz, e);
+                }
+            }
+        }
+        int minX = (centerX - radius) << 4;
+        int maxX = ((centerX + radius + 1) << 4) - 1;
+        int minZ = (centerZ - radius) << 4;
+        int maxZ = ((centerZ + radius + 1) << 4) - 1;
+        java.util.HashSet<Long> blocks = new java.util.HashSet<Long>();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!tf.blockExists(x, 64, z)) {
+                    continue;
+                }
+                for (int y = 1; y <= 255; y++) {
+                    net.minecraft.block.Block b = tf.getBlock(x, y, z);
+                    if (b != null && b != Blocks.air) {
+                        blocks.add(encodePos(x, y, z));
+                    }
+                }
+            }
+        }
+        int[][] dirs = new int[26][3];
+        int dirCount = 0;
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oy = -1; oy <= 1; oy++) {
+                for (int oz = -1; oz <= 1; oz++) {
+                    if (ox != 0 || oy != 0 || oz != 0) {
+                        dirs[dirCount][0] = ox;
+                        dirs[dirCount][1] = oy;
+                        dirs[dirCount][2] = oz;
+                        dirCount++;
+                    }
+                }
+            }
+        }
+        java.util.HashSet<Long> visited = new java.util.HashSet<Long>();
+        int components = 0;
+        int smallDetached = 0;
+        int smallDetachedBlocks = 0;
+        int largest = 0;
+        String sample = "";
+        for (Long start : blocks) {
+            if (visited.contains(start)) {
+                continue;
+            }
+            components++;
+            java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<Long>();
+            java.util.ArrayList<Long> comp = new java.util.ArrayList<Long>();
+            queue.add(start);
+            visited.add(start);
+            boolean touchesBoundary = false;
+            while (!queue.isEmpty()) {
+                long key = queue.poll().longValue();
+                comp.add(key);
+                int x = decodeX(key);
+                int y = decodeY(key);
+                int z = decodeZ(key);
+                if (x <= minX || x >= maxX || z <= minZ || z >= maxZ) {
+                    touchesBoundary = true;
+                }
+                for (int d = 0; d < dirCount; d++) {
+                    int nx = x + dirs[d][0];
+                    int ny = y + dirs[d][1];
+                    int nz = z + dirs[d][2];
+                    if (ny < 1 || ny > 255) {
+                        continue;
+                    }
+                    long nk = encodePos(nx, ny, nz);
+                    if (blocks.contains(nk) && visited.add(nk)) {
+                        queue.add(nk);
+                    }
+                }
+            }
+            if (!touchesBoundary) {
+                if (comp.size() > largest) {
+                    largest = comp.size();
+                }
+                if (comp.size() <= 250) {
+                    smallDetached++;
+                    smallDetachedBlocks += comp.size();
+                    if (sample.length() < 1400 && smallDetached <= 8) {
+                        long k0 = comp.get(0);
+                        // count block types of this component
+                        java.util.HashMap<String, Integer> types = new java.util.HashMap<String, Integer>();
+                        for (Long ck : comp) {
+                            int bx = decodeX(ck);
+                            int by = decodeY(ck);
+                            int bz = decodeZ(ck);
+                            net.minecraft.block.Block bb = tf.getBlock(bx, by, bz);
+                            String name = (bb == null ? "null" : bb.getUnlocalizedName());
+                            Integer oldCount = types.get(name);
+                            types.put(name, oldCount == null ? 1 : oldCount + 1);
+                        }
+                        String tl = types.toString();
+                        if (tl.length() > 140) {
+                            tl = tl.substring(0, 140) + "...";
+                        }
+                        long low = k0;
+                        for (Long ck : comp) {
+                            if (decodeY(ck) < decodeY(low)) {
+                                low = ck;
+                            }
+                        }
+                        StringBuilder col = new StringBuilder();
+                        int lx0 = decodeX(low);
+                        int lz0 = decodeZ(low);
+                        for (int yy = decodeY(low); yy >= 0 && yy >= decodeY(low) - 14; yy--) {
+                            net.minecraft.block.Block cb = tf.getBlock(lx0, yy, lz0);
+                            col.append(lx0 == lx0 ? (yy + ":" + (cb == null ? "null" : cb.getUnlocalizedName()) + " ") : "");
+                        }
+                        sample += (sample.isEmpty() ? "" : "; ") + String.format(Locale.ROOT, "(%d,%d,%d)x%d%s lowest=(%d,%d,%d) column=[%s]",
+                                decodeX(k0), decodeY(k0), decodeZ(k0), comp.size(), tl, lx0, decodeY(low), lz0, col.toString().trim());
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv floatall] centerChunk=(%d,%d) radius=%d blocks=%d components=%d smallDetached=%d smallDetachedBlocks=%d largestDetached=%d popFailures=%d sample=[%s]",
+                centerX, centerZ, radius, blocks.size(), components, smallDetached, smallDetachedBlocks, largest,
+                popFailures, sample));
     }
 
     private static String t(String key, Object... args) {

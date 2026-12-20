@@ -161,6 +161,12 @@ public final class VariationChunkProvider implements IChunkProvider {
                 LOGGER.error("[TwilightWorldVariations] SKYLANDS post-populate trim failed around chunk ({}, {})",
                         chunkX, chunkZ, e);
             }
+            try {
+                SkylandsTransformer.removeFloatingTreeParts(world, chunkX, chunkZ);
+            } catch (RuntimeException e) {
+                LOGGER.error("[TwilightWorldVariations] SKYLANDS floating tree cleanup failed around chunk ({}, {})",
+                        chunkX, chunkZ, e);
+            }
         }
         if (variation == WorldVariation.LIMITED_MAP && presetManager != null) {
             try {

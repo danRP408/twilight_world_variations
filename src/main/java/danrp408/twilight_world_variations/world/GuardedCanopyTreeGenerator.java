@@ -34,6 +34,7 @@ public final class GuardedCanopyTreeGenerator extends TFGenCanopyTree {
     public boolean generate(World world, Random random, int x, int y, int z) {
         if (world != null && world.provider != null
                 && world.provider.worldChunkMgr instanceof PresetBiomeManager) {
+            // (LIMITED_MAP handling below)
             PresetBiomeManager manager = (PresetBiomeManager) world.provider.worldChunkMgr;
             if (ModConfig.worldTreeEnabled && WorldTreeGenerator.isInsideClearing(x, z)) {
                 // Open clearing around the World Tree: no other trees grow here.
@@ -49,6 +50,16 @@ public final class GuardedCanopyTreeGenerator extends TFGenCanopyTree {
             }
             BiomeGenBase preset = manager.getUnwarpedPresetBiome(x, z);
             if (preset == TFBiomeBase.darkForest || preset == TFBiomeBase.darkForestCenter) {
+                return false;
+            }
+        }
+        if (world != null && world.provider != null
+                && world.provider.worldChunkMgr instanceof SkylandsBiomeManager) {
+            // SKYLANDS: a canopy tree grown on the island rim would be cut apart by the island
+            // trimming (its trunk/branches outside the outline would hang in the void). Only grow
+            // it when its whole footprint lies on island land.
+            if (!SkylandsTransformer.isFootprintOnIsland(world, (SkylandsBiomeManager) world.provider.worldChunkMgr,
+                    x, z, SkylandsTransformer.CANOPY_TREE_FOOTPRINT_RADIUS)) {
                 return false;
             }
         }

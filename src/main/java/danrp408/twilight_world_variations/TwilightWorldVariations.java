@@ -86,6 +86,31 @@ public class TwilightWorldVariations {
             return;
         }
         LOGGER.info("[TwilightWorldVariations] Twilight Oak canopy guard installed on {} biome decorators", wrapped);
+        // Also guard the alternate canopy generator (giant canopy mushrooms) in SKYLANDS: no canopy
+        // tree/mushroom is allowed to straddle the island rim where the trimming would cut it apart.
+        int alternateWrapped = 0;
+        try {
+            java.lang.reflect.Field alternateField = twilightforest.biomes.TFBiomeDecorator.class
+                    .getDeclaredField("alternateCanopyGen");
+            alternateField.setAccessible(true);
+            for (net.minecraft.world.biome.BiomeGenBase biome : net.minecraft.world.biome.BiomeGenBase.getBiomeGenArray()) {
+                if (biome == null || !(biome.theBiomeDecorator instanceof twilightforest.biomes.TFBiomeDecorator)) {
+                    continue;
+                }
+                Object current = alternateField.get(biome.theBiomeDecorator);
+                if (!(current instanceof twilightforest.world.TFTreeGenerator)
+                        || current instanceof danrp408.twilight_world_variations.world.GuardedAlternateCanopyGenerator) {
+                    continue;
+                }
+                alternateField.set(biome.theBiomeDecorator,
+                        new danrp408.twilight_world_variations.world.GuardedAlternateCanopyGenerator(
+                                (twilightforest.world.TFTreeGenerator) current));
+                alternateWrapped++;
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("[TwilightWorldVariations] Could not install the alternate canopy guard: {}", t.toString());
+        }
+        LOGGER.info("[TwilightWorldVariations] Alternate canopy guard installed on {} biome decorators", alternateWrapped);
     }
 
     /** Light level 11 (out of 15), enough to show the aurora colours even without sky light. */
