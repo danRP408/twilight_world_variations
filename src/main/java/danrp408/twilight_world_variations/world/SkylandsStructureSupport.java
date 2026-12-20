@@ -197,6 +197,32 @@ final class SkylandsStructureSupport {
         return boxes;
     }
 
+    /** G2: every registered TF major-feature StructureStart (for component lookup, e.g. the Final Castle boss gazebo). */
+    static List<StructureStart> allStructureStarts(ChunkProviderTwilightForest delegate) {
+        List<StructureStart> starts = new ArrayList<StructureStart>();
+        MapGenTFMajorFeature major = majorGenerator(delegate);
+        if (major == null) {
+            return starts;
+        }
+        Field structureMapField = findFieldByType(major.getClass(), Map.class);
+        if (structureMapField == null) {
+            return starts;
+        }
+        try {
+            Object map = structureMapField.get(major);
+            if (map instanceof Map) {
+                for (Object value : ((Map<?, ?>) map).values()) {
+                    if (value instanceof StructureStart) {
+                        starts.add((StructureStart) value);
+                    }
+                }
+            }
+        } catch (IllegalAccessException e) {
+            LOGGER.warn("[TwilightWorldVariations] could not read TF structure starts: {}", e.toString());
+        }
+        return starts;
+    }
+
     /** G19: TF hollow/giant tree generator's own structure map (MapGenTFHollowTree.structureMap). */
     static Map<?, ?> hollowTreeMap(ChunkProviderTwilightForest delegate) {
         Field hollowField = findField(delegate.getClass(), "hollowTreeGenerator");

@@ -405,6 +405,19 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         return center;
     }
 
+    /** G2: block coordinates of the preset Final Castle feature centre, or null when none was placed. */
+    public ChunkCoordinates getFinalCastleCentreBlock() {
+        for (Map.Entry<Long, TFFeature> entry : centerFeatures.entrySet()) {
+            if (entry.getValue() != null && entry.getValue().featureID == FINAL_CASTLE_FEATURE_ID) {
+                long key = entry.getKey().longValue();
+                int chunkX = (int) (key >> 32);
+                int chunkZ = (int) key;
+                return TFFeature.getNearestCenterXYZ(chunkX, chunkZ, world);
+            }
+        }
+        return null;
+    }
+
     /** Cell of the reserved Twilight Lake package, in 256-block preset cells. */
     public int getLakeCellX() {
         return lakeCellX;

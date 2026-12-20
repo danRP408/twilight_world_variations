@@ -134,6 +134,10 @@ public class CommandTwilightVariations extends CommandBase {
             skylands(sender, args);
             return;
         }
+        if ("boss".equalsIgnoreCase(args[0])) {
+            boss(sender, args);
+            return;
+        }
         if ("skyfloat".equalsIgnoreCase(args[0])) {
             skyfloat(sender, args);
             return;
@@ -1466,6 +1470,212 @@ public class CommandTwilightVariations extends CommandBase {
             }
         }
         return new int[] { nonAir, landColumns, minY, maxY, water, streamBiomeColumns, lakeBiomeColumns };
+    }
+
+    /** Final Boss placeholder audit: /twv boss [gen|pregen|simulate|ticktest]. */
+    private void boss(ICommandSender sender, String[] args) {
+        String mode = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "";
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv boss] enabled=" + ModConfig.finalBossEnabled
+                    + " gazeboFound=false gazebo=none reason=no-twilight-world");
+            return;
+        }
+        if ("simulate".equals(mode)) {
+            bossSimulate(sender, tf);
+            return;
+        }
+        if ("pregen".equals(mode)) {
+            String info = ModConfig.finalBossEnabled ? pregenFinalCastle(tf) : "skipped-disabled";
+            say(sender, "[twv boss-pregen] enabled=" + ModConfig.finalBossEnabled + " gen=[" + info + "]");
+            return;
+        }
+        if ("ticktest".equals(mode)) {
+            bossTickTest(sender, tf);
+            return;
+        }
+        String genInfo = "skipped";
+        if ("gen".equals(mode) && ModConfig.finalBossEnabled) {
+            genInfo = pregenFinalCastle(tf);
+        }
+        danrp408.twilight_world_variations.world.FinalBossPlaceholder.Result r =
+                danrp408.twilight_world_variations.world.FinalBossPlaceholder.ensureFinalBoss(tf);
+        String box = danrp408.twilight_world_variations.world.FinalBossPlaceholder.boxString(r.gazeboBox);
+        String bossInfo = "none";
+        if (r.bossEntity != null) {
+            bossInfo = String.format(Locale.ROOT,
+                    "bossEntityPos=(%.2f,%.2f,%.2f) bossName=\"%s\" bossHealth=%.1f bossMaxHealth=%.1f bossInsideGazebo=%s",
+                    r.bossEntity.posX, r.bossEntity.posY, r.bossEntity.posZ, r.bossEntity.getCustomNameTag(),
+                    r.bossEntity.getHealth(), r.bossEntity.getMaxHealth(), r.bossEntityInsideGazebo);
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv boss] enabled=%s gazeboFound=%s gazebo=%s signFound=%s sign=(%d,%d,%d) spawnerPos=(%d,%d,%d) spawnerBlock=%s tileEntity=%s tileEntityOk=%s placedNow=%s alreadyPlaced=%s bossEntityFound=%s %s reason=%s gen=[%s]",
+                ModConfig.finalBossEnabled, r.gazeboFound, box, r.signFound, r.signX, r.signY, r.signZ, r.spawnerX,
+                r.spawnerY, r.spawnerZ, r.spawnerBlock, r.tileEntityClass, r.tileEntityOk, r.placedNow, r.alreadyPlaced,
+                r.bossEntityFound, bossInfo, r.reason, genInfo));
+    }
+
+    /** Force-generates the Final Castle area around its purple gazebo for LIMITED_MAP or SKYLANDS. Does not place anything itself. */
+    private String pregenFinalCastle(WorldServer tf) {
+        Object wm = tf.getWorldChunkManager();
+        int castleX;
+        int castleZ;
+        String source;
+        if (wm instanceof PresetBiomeManager) {
+            net.minecraft.util.ChunkCoordinates cc = ((PresetBiomeManager) wm).getFinalCastleCentreBlock();
+            if (cc == null) {
+                return "no-final-castle-in-preset";
+            }
+            castleX = ((cc.posX + 127) >> 8) << 8;
+            castleZ = ((cc.posZ + 127) >> 8) << 8;
+            source = "LIMITED_MAP-preset";
+        } else if (wm instanceof SkylandsBiomeManager) {
+            SkylandsBiomeManager sky = (SkylandsBiomeManager) wm;
+            SkylandsBiomeManager.CellInfo finalCell = null;
+            for (int rx = -32; rx <= 32 && finalCell == null; rx++) {
+                for (int rz = -32; rz <= 32; rz++) {
+                    SkylandsBiomeManager.CellInfo c = sky.cellInfo(rx, rz);
+                    if (c.special && c.originalFeatureId == 19) {
+                        finalCell = c;
+                        break;
+                    }
+                }
+            }
+            if (finalCell == null) {
+                return "no-final-castle-special-cell-near-origin";
+            }
+            castleX = ((((finalCell.mainChunkX << 4) + 8) + 127) >> 8) << 8;
+            castleZ = ((((finalCell.mainChunkZ << 4) + 8) + 127) >> 8) << 8;
+            source = "SKYLANDS-special-cell(" + finalCell.regionX + "," + finalCell.regionZ + ")";
+        } else {
+            return "pregen-only-for-LIMITED_MAP-or-SKYLANDS";
+        }
+        int gcx = castleX >> 4;
+        int gcz = castleZ >> 4;
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int pad = 3;
+        int preFail = 0;
+        int popFail = 0;
+        for (int dx = -pad; dx <= pad; dx++) {
+            for (int dz = -pad; dz <= pad; dz++) {
+                try {
+                    cps.provideChunk(gcx + dx, gcz + dz);
+                } catch (RuntimeException e) {
+                    preFail++;
+                    LOGGER.error("[twv boss] pre-generation failed for chunk ({},{})", gcx + dx, gcz + dz, e);
+                }
+            }
+        }
+        for (int dx = -1; dx <= 0; dx++) {
+            for (int dz = -1; dz <= 0; dz++) {
+                try {
+                    cps.populate(cps, gcx + dx, gcz + dz);
+                } catch (RuntimeException e) {
+                    popFail++;
+                    LOGGER.error("[twv boss] populate failed for chunk ({},{})", gcx + dx, gcz + dz, e);
+                }
+            }
+        }
+        return String.format(Locale.ROOT,
+                "source=%s castleCentre=(%d,%d) gazeboChunk=(%d,%d) preFailures=%d populateFailures=%d", source,
+                castleX, castleZ, gcx, gcz, preFail, popFail);
+    }
+
+    /** Posts 40 FML ServerTickEvent END events with a temporary fake player in the Twilight dimension; reports whether the tick handler placed the spawner. */
+    private void bossTickTest(ICommandSender sender, WorldServer tf) {
+        if (!ModConfig.finalBossEnabled) {
+            say(sender, "[twv boss-tick] enabled=false bus=FMLCommonHandler eventsPosted=0 spawnerPlacedByTick=false");
+            return;
+        }
+        int posts = 40;
+        net.minecraftforge.common.util.FakePlayer fake = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(tf);
+        fake.dimension = TwilightForestMod.dimensionID;
+        fake.setPosition(0.5D, 64.0D, 0.5D);
+        MinecraftServer server = MinecraftServer.getServer();
+        java.util.List playerList = server.getConfigurationManager().playerEntityList;
+        boolean added = false;
+        if (!playerList.contains(fake)) {
+            playerList.add(fake);
+            added = true;
+        }
+        try {
+            for (int i = 0; i < posts; i++) {
+                cpw.mods.fml.common.FMLCommonHandler.instance().bus().post(
+                        new cpw.mods.fml.common.gameevent.TickEvent.ServerTickEvent(
+                                cpw.mods.fml.common.gameevent.TickEvent.Phase.END));
+            }
+        } finally {
+            if (added) {
+                playerList.remove(fake);
+            }
+        }
+        boolean placed = danrp408.twilight_world_variations.world.FinalBossWorldData.get(tf).spawnerPlaced;
+        say(sender, "[twv boss-tick] enabled=true bus=FMLCommonHandler eventsPosted=" + posts
+                + " spawnerPlacedByTick=" + placed);
+    }
+
+    /**
+     * Test helper for the spawner's proximity trigger: puts a temporary fake player next to the
+     * placed spawner block and lets the tile entity tick once. When the boss spawns, the spawner
+     * block removes itself (like TF's other boss spawners). No fake player is left in the world.
+     */
+    private void bossSimulate(ICommandSender sender, WorldServer tf) {
+        danrp408.twilight_world_variations.world.FinalBossPlaceholder.Result r =
+                danrp408.twilight_world_variations.world.FinalBossPlaceholder.ensureFinalBoss(tf);
+        int sx = r.spawnerX;
+        int sy = r.spawnerY;
+        int sz = r.spawnerZ;
+        double approachX = sx + 0.5D;
+        double approachY = sy - 1.0D;
+        double approachZ = sz + 0.5D;
+        boolean tileOk = r.tileEntityOk;
+        boolean spawnerConsumed = false;
+        boolean spawnedEntity = false;
+        String reason;
+        if (!ModConfig.finalBossEnabled) {
+            reason = "disabled";
+        } else if (!tileOk) {
+            reason = "no-spawner-tile";
+        } else {
+            net.minecraftforge.common.util.FakePlayer fake = net.minecraftforge.common.util.FakePlayerFactory.getMinecraft(tf);
+            fake.setPosition(approachX, approachY, approachZ);
+            boolean added = false;
+            try {
+                java.util.List players = tf.playerEntities;
+                if (!players.contains(fake)) {
+                    players.add(fake);
+                    added = true;
+                }
+                net.minecraft.tileentity.TileEntity te = tf.getTileEntity(sx, sy, sz);
+                if (te instanceof danrp408.twilight_world_variations.tileentity.TileEntityFinalBossSpawner) {
+                    ((danrp408.twilight_world_variations.tileentity.TileEntityFinalBossSpawner) te).updateEntity();
+                }
+            } finally {
+                if (added) {
+                    tf.playerEntities.remove(fake);
+                }
+            }
+            spawnerConsumed = tf.getBlock(sx, sy, sz) == Blocks.air;
+            spawnedEntity = danrp408.twilight_world_variations.world.FinalBossPlaceholder.findBoss(tf) != null;
+            reason = spawnedEntity ? "approached-and-spawned" : (spawnerConsumed ? "spawner-consumed-but-no-boss" : "no-spawn");
+        }
+        danrp408.twilight_world_variations.entity.EntityFinalBoss boss =
+                danrp408.twilight_world_variations.world.FinalBossPlaceholder.findBoss(tf);
+        String bossInfo = "none";
+        if (boss != null) {
+            boolean inside = r.gazeboBox != null && boss.posX >= r.gazeboBox.minX && boss.posX <= r.gazeboBox.maxX + 1
+                    && boss.posY >= r.gazeboBox.minY && boss.posY <= r.gazeboBox.maxY + 1
+                    && boss.posZ >= r.gazeboBox.minZ && boss.posZ <= r.gazeboBox.maxZ + 1;
+            bossInfo = String.format(Locale.ROOT,
+                    "entityPos=(%.2f,%.2f,%.2f) entityName=\"%s\" health=%.1f maxHealth=%.1f insideGazebo=%s",
+                    boss.posX, boss.posY, boss.posZ, boss.getCustomNameTag(), boss.getHealth(), boss.getMaxHealth(),
+                    inside);
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv boss-sim] enabled=%s placed=%s tileEntityOk=%s spawnerPos=(%d,%d,%d) approachPos=(%.1f,%.1f,%.1f) spawnerConsumed=%s spawnedEntity=%s %s reason=%s",
+                ModConfig.finalBossEnabled, r.placedNow || r.alreadyPlaced, tileOk, sx, sy, sz, approachX, approachY,
+                approachZ, spawnerConsumed, spawnedEntity, bossInfo, reason));
     }
 
     /**

@@ -34,6 +34,13 @@ public class TwilightWorldVariations {
         ModConfig.load(event.getModConfigurationDirectory());
         danrp408.twilight_world_variations.content.WorldTreeContent.register();
         danrp408.twilight_world_variations.network.TwvNetwork.init();
+        // G2 placeholder entity (registered on both sides; client renderer below in init).
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                danrp408.twilight_world_variations.entity.EntityFinalBoss.class, "FinalBoss", 1, this, 80, 3, true);
+        // Tile entity of the Final Boss Spawner (TFBlocks.bossSpawner metadata 9 -> tile.TFBossSpawner:9).
+        cpw.mods.fml.common.registry.GameRegistry.registerTileEntity(
+                danrp408.twilight_world_variations.tileentity.TileEntityFinalBossSpawner.class,
+                "twv_final_boss_spawner");
         LOGGER.info("[TwilightWorldVariations] preInit: active configured variation = {}", ModConfig.variation);
     }
 
@@ -42,11 +49,25 @@ public class TwilightWorldVariations {
         MinecraftForge.EVENT_BUS.register(VariationProviderSwitcher.INSTANCE);
         danrp408.twilight_world_variations.content.WorldTreeContent.registerRecipes();
         // LIMITED_MAP: every arrival in the Twilight Forest dimension lands on the central continent.
+        // FML gameevents (TickEvent, PlayerEvent...) are posted on FMLCommonHandler.instance().bus()
+        // in 1.7.10, NOT on MinecraftForge.EVENT_BUS. Register these listeners on both buses (the
+        // same pattern Twilight Forest itself uses) so server ticks / player logins actually fire.
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.LimitedMapArrival.INSTANCE);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.LimitedMapArrival.INSTANCE);
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.LimitedMapMagicMapFix.INSTANCE);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.LimitedMapMagicMapFix.INSTANCE);
+        // Final Boss Spawner: places the spawner once in the Final Castle purple force-field gazebo
+        // when a player is in the Twilight Forest dimension; the spawner tile entity then spawns
+        // the boss when approached.
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
         // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).
         if (cpw.mods.fml.common.FMLCommonHandler.instance().getSide().isClient()) {
             MinecraftForge.EVENT_BUS.register(new danrp408.twilight_world_variations.client.WorldTreeAuroraRenderer());
+            danrp408.twilight_world_variations.client.ClientRenderers.register();
         }
         applyAuroraGlow();
         installCanopyGuards();

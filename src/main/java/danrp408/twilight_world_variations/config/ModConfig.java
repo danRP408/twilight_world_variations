@@ -25,10 +25,13 @@ public final class ModConfig {
     public static final String SKYLANDS = "skylands";
     public static final String AURORA = "aurora";
     public static final String FLORA = "worldTreeFlora";
+    public static final String FINAL_BOSS = "finalBoss";
 
     public static WorldVariation variation = WorldVariation.NORMAL;
     public static boolean debugLogging = false;
     public static boolean worldTreeEnabled = true;
+    /** Spawn one kobold named "Final Boss" with 1024 health points inside the Final Castle purple force-field gazebo. */
+    public static boolean finalBossEnabled = false;
     public static int limitedMapSizeChunks = 129;
     public static int limitedMapEdgeForestWidth = 148;
     public static int limitedMapCoastRoughness = 28;
@@ -86,6 +89,10 @@ public final class ModConfig {
         Property treeProp = cfg.get(WORLD_TREE, "enabled", true, treeComment);
         treeProp.comment = treeComment;
         worldTreeEnabled = treeProp.getBoolean(true);
+        String finalBossComment = "Spawn a Final Boss Spawner (Twilight Forest's boss spawner block, tile.TFBossSpawner:9) above the \"Final Boss Here\" sign inside the purple force-field gazebo on top of the Twilight Forest Final Castle. When a player approaches the spawner (and the difficulty is not Peaceful), it spawns a kobold named \"Final Boss\" with 1024 health points and removes the spawner block. The spawner is placed once per world. Works in any world variant where a Final Castle exists. Default: false.";
+        Property finalBossProp = cfg.get(FINAL_BOSS, "enabled", false, finalBossComment);
+        finalBossProp.comment = finalBossComment;
+        finalBossEnabled = finalBossProp.getBoolean(false);
 
         limitedMapSizeChunks = readInt(cfg, LIMITED_MAP, "sizeChunks", 129, 129, 1025,
                 "Side length of the square continent in chunks (odd, min 129, max 1025; even values are rounded up to the next odd number). The fixed 5x5 preset covers 80x80 chunks (640 blocks from the centre); the coast lies at 640 + edgeForestWidth +/- coastRoughness blocks from the centre (defaults 148 / 28 give 760-816). 129 chunks (64 chunks each side of centre) leave room for the default preset, rim and open ocean; the effective coast is clipped at half of sizeChunks in blocks.");
@@ -141,12 +148,12 @@ public final class ModConfig {
         } catch (RuntimeException e) {
             LOGGER.warn("[TwilightWorldVariations] Could not save main.cfg: {}", e.toString());
         }
-        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450)",
+        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false)",
                 cfg.getConfigFile().getAbsolutePath(), variation, debugLogging, worldTreeEnabled, limitedMapSizeChunks,
                 limitedMapEdgeForestWidth, limitedMapCoastRoughness, skylandsCellChunks, skylandsRadiusMin,
                 skylandsRadiusMax, skylandsChancePercent, skylandsIslandDepth, auroraRingRadius, auroraVisibleRange,
                 worldTreeFloraEnabled, floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight,
-                floraMoonLilyWeight, floraPlantsPerTree);
+                floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled);
     }
 
     private static int readInt(Configuration cfg, String category, String key, int defaultValue, int min, int max,
