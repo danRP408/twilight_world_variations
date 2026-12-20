@@ -44,7 +44,7 @@ public final class ModConfig {
     public static int auroraRingRadius = 24;
     /** Maximum distance (blocks) from the World Tree centre at which the aurora is rendered. */
     public static int auroraVisibleRange = 320;
-    /** World Tree ground flora (G14): vanilla flowers and glowing magical plants, weighted. */
+    /** World Tree ground flora: vanilla flowers and glowing magical plants, weighted. */
     public static boolean worldTreeFloraEnabled = true;
     public static int floraVanillaFlowerWeight = 30;
     public static int floraStarBloomWeight = 20;
@@ -89,7 +89,7 @@ public final class ModConfig {
         Property treeProp = cfg.get(WORLD_TREE, "enabled", true, treeComment);
         treeProp.comment = treeComment;
         worldTreeEnabled = treeProp.getBoolean(true);
-        String finalBossComment = "Spawn a Final Boss Spawner (Twilight Forest's boss spawner block, tile.TFBossSpawner:9) above the \"Final Boss Here\" sign inside the purple force-field gazebo on top of the Twilight Forest Final Castle. When a player approaches the spawner (and the difficulty is not Peaceful), it spawns a kobold named \"Final Boss\" with 1024 health points and removes the spawner block. The spawner is placed once per world. Works in any world variant where a Final Castle exists. Default: false.";
+        String finalBossComment = "Spawn a Final Boss inside the purple force-field gazebo on top of the Final Castle. Default: false";
         Property finalBossProp = cfg.get(FINAL_BOSS, "enabled", false, finalBossComment);
         finalBossProp.comment = finalBossComment;
         finalBossEnabled = finalBossProp.getBoolean(false);
@@ -105,11 +105,11 @@ public final class ModConfig {
         limitedMapCoastRoughness = readInt(cfg, LIMITED_MAP, "coastRoughness", 28, 0, 256,
                 "Amplitude in blocks of the fractal noise that makes the coastline ragged. The shoreline can move up to +/- this many blocks around the noise-free coast (640 + edgeForestWidth blocks from the centre). 0 gives a straight, noise-free square coast; larger values give a more ragged, mottled coast. Applies to the LIMITED_MAP ocean only.");
         skylandsCellChunks = readInt(cfg, SKYLANDS, "cellSizeChunks", 8, 2, 64,
-                "Deprecated / ignored since G17: SKYLANDS now uses the original Twilight Forest 16x16-chunk feature grid as its cell grid (kept for config compatibility only).");
+                "Ignored; kept only for configuration compatibility. SKYLANDS uses the original Twilight Forest 16x16-chunk feature grid as its cell grid.");
         skylandsRadiusMin = readInt(cfg, SKYLANDS, "radiusMin", 76, 4, 512,
-                "G17 SKYLANDS: minimum horizontal radius (blocks) of the floating island built for one kept TF feature-grid cell; the island is centred on the cell's original feature centre and shaped as an irregular rounded blob. Default 76; with radiusMax 104 the largest blob stays below the 128-block half-cell so neighbouring islands keep a void gap.");
+                "Minimum horizontal radius (blocks) of the floating island built for one kept Twilight Forest feature-grid cell; the island is centred on the cell's original feature centre and shaped as an irregular rounded blob. With radiusMax 104 the largest blob stays below the 128-block half-cell so neighbouring islands keep a void gap. Default: 76 (range 4-512).");
         skylandsRadiusMax = readInt(cfg, SKYLANDS, "radiusMax", 104, 4, 512,
-                "G17 SKYLANDS: maximum horizontal radius (blocks) of the floating island built for one kept TF feature-grid cell (see radiusMin). Default 104. TF structures get their own larger island derived from their bounding box regardless of this value.");
+                "Maximum horizontal radius (blocks) of the floating island built for one kept Twilight Forest feature-grid cell (see radiusMin). Structures get their own larger island derived from their bounding box regardless of this value. Default: 104 (range 4-512).");
         if (skylandsRadiusMax < skylandsRadiusMin) {
             int tmp = skylandsRadiusMin;
             skylandsRadiusMin = skylandsRadiusMax;
@@ -117,14 +117,14 @@ public final class ModConfig {
             LOGGER.warn("[TwilightWorldVariations] Swapped skylands radiusMin/radiusMax because min > max");
         }
         skylandsChancePercent = readInt(cfg, SKYLANDS, "islandChance", 85, 0, 100,
-                "G17 SKYLANDS: percentage (0-100) of TF feature-grid cells that are KEPT as floating islands; the remaining cells vanish into the void. Deterministic per world seed and cell. Default 85 (15% of cells vanish). The four special cells (Hydra Lair, Dark Tower, Aurora Palace/iceTower, Final Castle) are always kept and each additionally hosts its guaranteed subsidiary structure.");
+                "Percentage (0-100) of Twilight Forest feature-grid cells that are kept as floating islands; the remaining cells vanish into the void. Deterministic per world seed and cell. The four special cells (Hydra Lair, Dark Tower, Aurora Palace/iceTower, Final Castle) are always kept and each additionally hosts its guaranteed subsidiary structure.");
         skylandsIslandDepth = readInt(cfg, SKYLANDS, "islandDepth", 12, 2, 80,
                 "Maximum number of terrain layers kept below the surface at the centre of a skyland island (the underside is sealed with stone; columns get thinner toward the island rim). Default 12.");
 
         auroraRingRadius = readInt(cfg, AURORA, "ringRadius", 24, 4, 512,
-                "Base radius in blocks of the innermost World Tree aurora ribbon. Seven ribbons are drawn, each 6.5 blocks further out, so the outermost ribbon is ringRadius + 39 blocks (default 24 gives radii 24-63 blocks around the World Tree centre). Client-side visual only; applies in Twilight Forest LIMITED_MAP worlds with the World Tree enabled.");
+                "Base radius in blocks of the innermost World Tree aurora ribbon. Applies in Twilight Forest LIMITED_MAP worlds with the World Tree enabled.");
         auroraVisibleRange = readInt(cfg, AURORA, "visibleRange", 320, 32, 1024,
-                "Maximum distance in blocks from the World Tree centre at which the aurora ribbons are rendered. Inside about 31% of this range they render at full strength and fade linearly to zero at the limit (default 320: full strength within 100 blocks, nothing beyond 320). Client-side visual only; applies in Twilight Forest LIMITED_MAP worlds with the World Tree enabled.");
+                "Maximum distance in blocks from the World Tree centre at which the aurora ribbons are rendered. Inside about 31% of this range they render at full strength and fade linearly to zero at the limit.");
 
         String floraEnabledComment = "Generate flowers and glowing magical plants on the ground around the World Tree (LIMITED_MAP only; natural grass/dirt columns inside the clearing). Default: true.";
         Property floraEnabledProp = cfg.get(FLORA, "enabled", true, floraEnabledComment);
@@ -139,7 +139,7 @@ public final class ModConfig {
         floraMoonLilyWeight = readInt(cfg, FLORA, "moonLilyWeight", 14, 0, 1000,
                 "Weight of moon lily (2-block-high pale violet glowing flower, light level 9; placed only where both blocks are free) in the World Tree ground flora mix. 0 disables it.");
         floraPlantsPerTree = readInt(cfg, FLORA, "plantsPerTree", 450, 0, 2000,
-                "How many ground plants to place around each World Tree (target count; placement is attempted up to 8x that many times on free natural soil columns within radius 8..70 of the centre). Default 450 (denser since G15). 0 disables flora generation.");
+                "How many ground plants to place around each World Tree (target count; placement is attempted up to 8x that many times on free natural soil columns within radius 8..70 of the centre). 0 disables flora generation.");
 
         try {
             // Always save: every key exists with a default, missing keys are added, comments carry

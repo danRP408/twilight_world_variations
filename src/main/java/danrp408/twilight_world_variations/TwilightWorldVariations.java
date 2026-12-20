@@ -25,7 +25,7 @@ import net.minecraftforge.common.MinecraftForge;
 public class TwilightWorldVariations {
     public static final String MODID = "twilight_world_variations";
     public static final String NAME = "Twilight World Variations";
-    public static final String VERSION = "0.1.0";
+    public static final String VERSION = "0.1.1-1.7.10";
 
     public static final Logger LOGGER = LogManager.getLogger(MODID);
 
