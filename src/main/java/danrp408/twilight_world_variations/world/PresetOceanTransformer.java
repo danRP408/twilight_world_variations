@@ -73,6 +73,12 @@ public final class PresetOceanTransformer {
             boolean normalizeInland) {
         int baseX = chunkX << 4;
         int baseZ = chunkZ << 4;
+        if (manager.isPureOuterChunk(chunkX, chunkZ)) {
+            // Outside the optional ocean ring the delegate's normal Twilight Forest terrain, biomes
+            // and decorations are kept untouched (the biome layer already answers with the
+            // boss-free outer biome at block level).
+            return;
+        }
         long seed = world.getSeed();
         boolean changed = false;
         byte[] biomeArray = chunk.getBiomeArray();
@@ -81,6 +87,11 @@ public final class PresetOceanTransformer {
             for (int lz = 0; lz < 16; lz++) {
                 int worldZ = baseZ + lz;
                 double margin = manager.coastInlandMargin(worldX, worldZ);
+                if (manager.isOuterWorld(worldX, worldZ)) {
+                    // This column belongs to the infinite outer world: do not rebuild it as ocean.
+                    biomeArray[lx + lz * 16] = (byte) manager.getBiomeAtBlock(worldX, worldZ).biomeID;
+                    continue;
+                }
                 biomeArray[lx + lz * 16] = (byte) manager.getBiomeAtBlock(worldX, worldZ).biomeID;
                 if (margin <= 0.0) {
                     fillOceanColumn(world, chunk, lx, lz, worldX, worldZ, seed);

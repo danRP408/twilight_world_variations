@@ -1,5 +1,6 @@
 package danrp408.twilight_world_variations.world;
 
+import java.lang.reflect.Field;
 import java.util.List;
 
 import org.apache.logging.log4j.LogManager;
@@ -9,6 +10,7 @@ import danrp408.twilight_world_variations.TwilightWorldVariations;
 import danrp408.twilight_world_variations.config.ModConfig;
 import danrp408.twilight_world_variations.config.WorldVariation;
 import net.minecraft.entity.EnumCreatureType;
+import net.minecraft.block.Block;
 import net.minecraft.util.IProgressUpdate;
 import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
@@ -16,6 +18,8 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.gen.structure.StructureBoundingBox;
 import twilightforest.world.ChunkProviderTwilightForest;
+import twilightforest.world.TFGenCaves;
+import twilightforest.world.TFGenRavine;
 
 /**
  * Wraps GTNH Twilight Forest's own {@link ChunkProviderTwilightForest} and post-processes newly
@@ -29,6 +33,12 @@ public final class VariationChunkProvider implements IChunkProvider {
     private static final Logger LOGGER = LogManager.getLogger(TwilightWorldVariations.MODID);
     /** Largest horizontal reach (in chunks) of Twilight Forest decorations that cross chunk borders. */
     private static final int COAST_CLEANUP_RADIUS_CHUNKS = 2;
+    /** No-op carvers temporarily installed in the TF delegate while a Naga Courtyard chunk generates. */
+    private static final TFGenCaves NOOP_CAVES = new NoopCaves();
+    private static final TFGenRavine NOOP_RAVINES = new NoopRavines();
+    private static final Field CAVE_GENERATOR_FIELD = findCarverField("caveGenerator");
+    private static final Field RAVINE_GENERATOR_FIELD = findCarverField("ravineGenerator");
+    private static boolean carverReflectionWarned = false;
 
     private final World world;
     private final ChunkProviderTwilightForest delegate;
@@ -42,6 +52,32 @@ public final class VariationChunkProvider implements IChunkProvider {
     private long populatedChunks = 0L;
     private boolean worldTreeAttempted = false;
     private boolean worldTreeGenerated = false;
+
+    private static final class NoopCaves extends TFGenCaves {
+        @Override
+        public void func_151539_a(IChunkProvider provider, World world, int chunkX, int chunkZ, Block[] blocks) {
+            // Intentionally empty: no caves are carved in Naga Courtyard chunks.
+        }
+    }
+
+    private static final class NoopRavines extends TFGenRavine {
+        @Override
+        public void func_151539_a(IChunkProvider provider, World world, int chunkX, int chunkZ, Block[] blocks) {
+            // Intentionally empty: no ravines are carved in Naga Courtyard chunks.
+        }
+    }
+
+    private static Field findCarverField(String name) {
+        try {
+            Field field = ChunkProviderTwilightForest.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (Throwable t) {
+            LOGGER.warn("[TwilightWorldVariations] Could not access TF carver field {}; Naga Courtyard cave suppression may be unavailable: {}",
+                    name, t.toString());
+            return null;
+        }
+    }
 
     public VariationChunkProvider(World world, ChunkProviderTwilightForest delegate, WorldVariation variation,
             ModConfig.Settings settings, PresetBiomeManager presetManager, SkylandsBiomeManager skylandsManager) {
@@ -86,7 +122,47 @@ public final class VariationChunkProvider implements IChunkProvider {
 
     @Override
     public Chunk provideChunk(int chunkX, int chunkZ) {
-        Chunk chunk = delegate.provideChunk(chunkX, chunkZ);
+        Object oldCaves = null;
+        Object oldRavines = null;
+        boolean suppressCarvers = variation == WorldVariation.LIMITED_MAP && presetManager != null
+                && presetManager.isNagaCourtyardChunk(chunkX, chunkZ);
+        if (suppressCarvers) {
+            // G3 follow-up: do not generate caves (and ravines) inside the preset Naga Courtyard.
+            // TF's chunk generator owns the two carver instances; temporarily swap in no-op
+            // subclasses for this chunk and restore the originals immediately afterwards.
+            try {
+                if (CAVE_GENERATOR_FIELD != null) {
+                    oldCaves = CAVE_GENERATOR_FIELD.get(delegate);
+                    CAVE_GENERATOR_FIELD.set(delegate, NOOP_CAVES);
+                }
+                if (RAVINE_GENERATOR_FIELD != null) {
+                    oldRavines = RAVINE_GENERATOR_FIELD.get(delegate);
+                    RAVINE_GENERATOR_FIELD.set(delegate, NOOP_RAVINES);
+                }
+            } catch (Throwable t) {
+                if (!carverReflectionWarned) {
+                    carverReflectionWarned = true;
+                    LOGGER.warn("[TwilightWorldVariations] Could not install Naga Courtyard no-op carvers: {}", t.toString());
+                }
+            }
+        }
+        Chunk chunk;
+        try {
+            chunk = delegate.provideChunk(chunkX, chunkZ);
+        } finally {
+            if (oldCaves != null || oldRavines != null) {
+                try {
+                    if (oldCaves != null && CAVE_GENERATOR_FIELD != null) {
+                        CAVE_GENERATOR_FIELD.set(delegate, oldCaves);
+                    }
+                    if (oldRavines != null && RAVINE_GENERATOR_FIELD != null) {
+                        RAVINE_GENERATOR_FIELD.set(delegate, oldRavines);
+                    }
+                } catch (Throwable t) {
+                    LOGGER.error("[TwilightWorldVariations] Failed to restore TF cave/ravine generators", t);
+                }
+            }
+        }
         if (chunk == null) {
             return null;
         }
@@ -123,15 +199,27 @@ public final class VariationChunkProvider implements IChunkProvider {
 
     @Override
     public void populate(IChunkProvider provider, int chunkX, int chunkZ) {
-        if (variation == WorldVariation.LIMITED_MAP && presetManager != null
-                && !presetManager.hasLandInChunk(chunkX, chunkZ)) {
-            // Pure ocean chunks: skip TF structures and decoration entirely so nothing spawns or
-            // generates out at sea. Coast chunks with even one land column still populate normally.
-            if (settings.debugLogging && (populatedChunks % 256L) == 0L) {
-                LOGGER.info("[TwilightWorldVariations] Skipping TF populate in ocean chunk ({}, {})", chunkX, chunkZ);
+        if (variation == WorldVariation.LIMITED_MAP && presetManager != null) {
+            if (!presetManager.hasLandInChunk(chunkX, chunkZ)) {
+                boolean pureOuter = presetManager.isPureOuterChunk(chunkX, chunkZ);
+                boolean outerCentre = presetManager.isOuterWorld((chunkX << 4) + 8, (chunkZ << 4) + 8);
+                if (pureOuter || outerCentre) {
+                    // G3 outer world: beyond the ocean ring the genuine Twilight Forest generator
+                    // populates again (biomes/structures come from the filtered outer lookups in
+                    // PresetBiomeManager: no boss biomes and no boss structures).
+                    delegate.populate(provider, chunkX, chunkZ);
+                    populatedChunks++;
+                    return;
+                }
+                // Pure ocean-ring chunks: skip TF structures and decoration entirely so nothing
+                // spawns or generates out at sea. Coast chunks with even one land column still
+                // populate normally.
+                if (settings.debugLogging && (populatedChunks % 256L) == 0L) {
+                    LOGGER.info("[TwilightWorldVariations] Skipping TF populate in ocean chunk ({}, {})", chunkX, chunkZ);
+                }
+                populatedChunks++;
+                return;
             }
-            populatedChunks++;
-            return;
         }
 
         if (variation == WorldVariation.SKYLANDS && skylandsManager != null

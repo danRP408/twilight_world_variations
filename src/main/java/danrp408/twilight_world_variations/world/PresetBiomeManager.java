@@ -132,6 +132,12 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
     private final ModConfig.Settings settings;
     private final long worldSeed;
     private final int halfChunks;
+    /** True when the finite ocean outside the continent becomes an adjustable ocean ring. */
+    private final boolean outerRingEnabled;
+    /** Width in blocks of the ocean ring outside the coastline when outerRingEnabled is true. */
+    private final int outerRingThickness;
+    /** Unmodified Twilight Forest biome layer used for the infinite outer world. */
+    private final TFWorldChunkManager outerWorldBiomes;
     /** Width in blocks of the plain Twilight Forest rim between the preset edge (640) and the coast. */
     private final double edgeForestWidth;
     /** Amplitude in blocks of the fractal noise that makes the coastline ragged. */
@@ -173,6 +179,9 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         this.halfChunks = settings.limitedMapSizeChunks / 2;
         this.edgeForestWidth = settings.limitedMapEdgeForestWidth;
         this.coastRoughness = settings.limitedMapCoastRoughness;
+        this.outerRingEnabled = settings.limitedMapOuterRingEnabled;
+        this.outerRingThickness = settings.limitedMapOuterRingThickness;
+        this.outerWorldBiomes = outerRingEnabled ? new TFWorldChunkManager(world) : null;
         Random rng = new Random(worldSeed ^ 0x9D2C5680C4A1F17L);
         initDefaultBiomes();
         initLayout(rng);
@@ -489,6 +498,27 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         return coastInlandMargin(blockX, blockZ) > 0.0;
     }
 
+    /** True when the optional boss-free infinite outer world is enabled for this world. */
+    public boolean isOuterRingEnabled() {
+        return outerRingEnabled;
+    }
+
+    public int getOuterRingThickness() {
+        return outerRingThickness;
+    }
+
+    /**
+     * Effective distance from the centre (blocks) to the coastline of the continent. The old
+     * finite world boundary ({@code sizeChunks}) still clips the coast exactly as before when it is
+     * smaller than the noise-shaped coast.
+     */
+    public double coastDistanceAt(int blockX, int blockZ) {
+        double raw = PRESET_HALF_BLOCKS + edgeForestWidth
+                + CoastNoise.fbm(worldSeed, blockX, blockZ) * coastRoughness;
+        double halfBlocks = halfChunks * 16.0D + 8.0D;
+        return Math.min(raw, halfBlocks);
+    }
+
     /**
      * Signed distance (blocks) from this column to the noise-shaped coastline. Positive values
      * are inland; a small positive margin means the column is part of the coastal rim. The
@@ -499,14 +529,174 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
      * (148 / 28) reproduce the previous fixed 760-816 block coast.
      */
     public double coastInlandMargin(int blockX, int blockZ) {
-        int chunkX = blockX >> 4;
-        int chunkZ = blockZ >> 4;
-        if (Math.abs(chunkX) > halfChunks || Math.abs(chunkZ) > halfChunks) {
-            return -Math.max(1.0, coastRoughness);
+        if (!outerRingEnabled) {
+            // Preserve the original LIMITED_MAP coast calculation bit-for-bit when the outer
+            // ring option is off (including the old finite-world clipping behaviour).
+            int chunkX = blockX >> 4;
+            int chunkZ = blockZ >> 4;
+            if (Math.abs(chunkX) > halfChunks || Math.abs(chunkZ) > halfChunks) {
+                return -Math.max(1.0, coastRoughness);
+            }
+            double distance = Math.max(Math.abs(blockX + 0.5), Math.abs(blockZ + 0.5));
+            return PRESET_HALF_BLOCKS + edgeForestWidth
+                    + CoastNoise.fbm(worldSeed, blockX, blockZ) * coastRoughness - distance;
         }
         double distance = Math.max(Math.abs(blockX + 0.5), Math.abs(blockZ + 0.5));
-        return PRESET_HALF_BLOCKS + edgeForestWidth
-                + CoastNoise.fbm(worldSeed, blockX, blockZ) * coastRoughness - distance;
+        return coastDistanceAt(blockX, blockZ) - distance;
+    }
+
+    /**
+     * Ocean ring surrounding the continent: outside the noise-shaped coast but not farther than
+     * {@link #getOuterRingThickness()} blocks beyond it. Only active with outerRingEnabled.
+     */
+    public boolean isInOuterOceanRing(int blockX, int blockZ) {
+        if (!outerRingEnabled || isLandAtBlock(blockX, blockZ)) {
+            return false;
+        }
+        return coastInlandMargin(blockX, blockZ) > -(double) outerRingThickness;
+    }
+
+    /**
+     * Boss-free infinite outer world beyond the ocean ring. Only active with outerRingEnabled.
+     */
+    public boolean isOuterWorld(int blockX, int blockZ) {
+        if (!outerRingEnabled || isLandAtBlock(blockX, blockZ)) {
+            return false;
+        }
+        return coastInlandMargin(blockX, blockZ) <= -(double) outerRingThickness;
+    }
+
+    /** True when every column of the chunk belongs to the boss-free infinite outer world. */
+    public boolean isPureOuterChunk(int chunkX, int chunkZ) {
+        if (!outerRingEnabled) {
+            return false;
+        }
+        int baseX = chunkX << 4;
+        int baseZ = chunkZ << 4;
+        // Coarse corner + centre + edge samples are monotone in Chebyshev distance except for the
+        // small coastline noise; sample every 4 blocks for a safe classification.
+        for (int lx = 0; lx < 16; lx += 4) {
+            for (int lz = 0; lz < 16; lz += 4) {
+                if (!isOuterWorld(baseX + lx + 2, baseZ + lz + 2)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** True when at least one column of the chunk belongs to the boss-free infinite outer world. */
+    public boolean hasOuterWorldColumn(int chunkX, int chunkZ) {
+        if (!outerRingEnabled) {
+            return false;
+        }
+        int baseX = chunkX << 4;
+        int baseZ = chunkZ << 4;
+        for (int lx = 0; lx < 16; lx += 4) {
+            for (int lz = 0; lz < 16; lz += 4) {
+                if (isOuterWorld(baseX + lx + 2, baseZ + lz + 2)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The outer world uses the unmodified Twilight Forest biome layer, but boss-bearing biomes
+     * are replaced by ordinary Twilight Forest forest so no boss-themed biome generates outside
+     * the ring.
+     */
+    public BiomeGenBase outerBiomeAt(int blockX, int blockZ) {
+        if (outerWorldBiomes == null) {
+            return TFBiomeBase.twilightForest;
+        }
+        BiomeGenBase raw = outerWorldBiomes.getBiomeGenAt(blockX, blockZ);
+        return sanitizeOuterBiome(raw);
+    }
+
+    /** Maps boss-bearing Twilight Forest biomes to the ordinary forest biome. */
+    public static BiomeGenBase sanitizeOuterBiome(BiomeGenBase biome) {
+        if (biome == null) {
+            return TFBiomeBase.twilightForest;
+        }
+        if (biome == TFBiomeBase.highlands || biome == TFBiomeBase.highlandsCenter
+                || biome == TFBiomeBase.thornlands || biome == TFBiomeBase.glacier
+                || biome == TFBiomeBase.tfSnow || biome == TFBiomeBase.fireSwamp
+                || biome == TFBiomeBase.tfSwamp || biome == TFBiomeBase.darkForest
+                || biome == TFBiomeBase.darkForestCenter) {
+            return TFBiomeBase.twilightForest;
+        }
+        return biome;
+    }
+
+    public static boolean isBossBiome(BiomeGenBase biome) {
+        return biome != null && sanitizeOuterBiome(biome) != biome;
+    }
+
+    /** Whitelist of structures allowed in the boss-free outer world. */
+    public static boolean isAllowedOuterFeature(TFFeature feature) {
+        return feature == null || feature == TFFeature.nothing || feature == TFFeature.hill1
+                || feature == TFFeature.hill2 || feature == TFFeature.hill3
+                || feature == TFFeature.hedgeMaze || feature == TFFeature.questIsland
+                || feature == TFFeature.questGrove || feature == TFFeature.mushroomTower;
+    }
+
+    /**
+     * Actual preset feature nearest to the given block coordinates (used to align Twilight
+     * Forest's structure-protection aura with the feature that was really placed here rather
+     * than the vanilla feature-grid lookup).
+     */
+    public TFFeature getActualFeatureNear(int blockX, int blockZ) {
+        int cx = blockX >> 4;
+        int cz = blockZ >> 4;
+        TFFeature best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Map.Entry<Long, TFFeature> entry : centerFeatures.entrySet()) {
+            long key = entry.getKey().longValue();
+            int fcx = (int) (key >> 32);
+            int fcz = (int) key;
+            double dx = fcx - cx;
+            double dz = fcz - cz;
+            double dist = dx * dx + dz * dz;
+            if (dist < bestDistance) {
+                bestDistance = dist;
+                best = entry.getValue();
+            }
+        }
+        return bestDistance <= 100.0D ? best : null; // within 10 chunks of the structure centre
+    }
+
+    /**
+     * Bounding box in blocks [minX, minZ, maxX, maxZ] of the preset Naga Courtyard including a
+     * safety margin, or null when this layout has no Naga Courtyard. Used to suppress cave and
+     * ravine generation in the courtyard.
+     */
+    public int[] getNagaCourtyardBoundsBlocks() {
+        for (Map.Entry<Long, TFFeature> entry : centerFeatures.entrySet()) {
+            if (entry.getValue() == TFFeature.nagaCourtyard) {
+                long key = entry.getKey().longValue();
+                int centerX = ((int) (key >> 32) << 4) + 8;
+                int centerZ = ((int) key << 4) + 8;
+                // ComponentTFNagaCourtyardMain: RADIUS 44, bounding box width 94 (x-44 .. x+49);
+                // add 8 blocks around it so edge terraces/hedges are covered as well.
+                return new int[] { centerX - 44 - 8, centerZ - 44 - 8, centerX + 49 + 8, centerZ + 49 + 8 };
+            }
+        }
+        return null;
+    }
+
+    /** True if the chunk intersects the preset Naga Courtyard (used to skip cave/ravine carving). */
+    public boolean isNagaCourtyardChunk(int chunkX, int chunkZ) {
+        int[] bounds = getNagaCourtyardBoundsBlocks();
+        if (bounds == null) {
+            return false;
+        }
+        int minChunkX = Math.floorDiv(bounds[0], 16);
+        int maxChunkX = Math.floorDiv(bounds[2], 16);
+        int minChunkZ = Math.floorDiv(bounds[1], 16);
+        int maxChunkZ = Math.floorDiv(bounds[3], 16);
+        return chunkX >= minChunkX && chunkX <= maxChunkX && chunkZ >= minChunkZ && chunkZ <= maxChunkZ;
     }
 
     /** True if any column of this chunk belongs to the continent. */
@@ -530,6 +720,9 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
      * ordinary twilight forest. Around the Final Castle cell the function returns Thornlands.
      */
     public BiomeGenBase getBiomeAtBlock(int blockX, int blockZ) {
+        if (isOuterWorld(blockX, blockZ)) {
+            return outerBiomeAt(blockX, blockZ);
+        }
         if (!isLandAtBlock(blockX, blockZ)) {
             return BiomeGenBase.ocean;
         }
@@ -561,6 +754,9 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
     public BiomeGenBase getBiomeGenAt(int x, int z) {
         if (decorating && decorateBiome != null && x == decorateQueryX && z == decorateQueryZ) {
             return decorateBiome;
+        }
+        if (isOuterWorld(x, z)) {
+            return outerBiomeAt(x, z);
         }
         return getBiomeAtBlockCached(x, z);
     }
@@ -660,6 +856,12 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
     public boolean areBiomesViable(int x, int z, int radius, List allowedBiomes) {
         for (int bx = x - radius; bx <= x + radius; bx += 4) {
             for (int bz = z - radius; bz <= z + radius; bz += 4) {
+                if (isOuterWorld(bx, bz)) {
+                    if (!allowedBiomes.contains(outerBiomeAt(bx, bz))) {
+                        return false;
+                    }
+                    continue;
+                }
                 if (settings.worldTreeEnabled && WorldTreeGenerator.isInsideClearing(bx, bz)) {
                     // No hollow Twilight Oaks inside the open clearing around the World Tree.
                     return false;
@@ -686,7 +888,9 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         }
         for (int dz = 0; dz < length; dz++) {
             for (int dx = 0; dx < width; dx++) {
-                BiomeGenBase biome = getBiomeAtBlock(x + dx, z + dz);
+                int bx = x + dx;
+                int bz = z + dz;
+                BiomeGenBase biome = isOuterWorld(bx, bz) ? outerBiomeAt(bx, bz) : getBiomeAtBlock(bx, bz);
                 rainfall[dx + dz * width] = Math.min(1.0F, biome.getIntRainfall() / 65536.0F);
             }
         }
@@ -699,9 +903,21 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         if (biomes == null || biomes.length < area) {
             biomes = new BiomeGenBase[area];
         }
+        BiomeGenBase[] normal = null;
+        if (outerRingEnabled && outerWorldBiomes != null) {
+            normal = new BiomeGenBase[area];
+            normal = outerWorldBiomes.getBiomesForGeneration(normal, x, z, length, width);
+        }
         for (int dz = 0; dz < width; dz++) {
             for (int dx = 0; dx < length; dx++) {
-                biomes[dx + dz * length] = getBiomeAtBlock((x + dx) << 2, (z + dz) << 2);
+                int bx = (x + dx) << 2;
+                int bz = (z + dz) << 2;
+                int idx = dx + dz * length;
+                if (normal != null && isOuterWorld(bx, bz)) {
+                    biomes[idx] = sanitizeOuterBiome(normal[idx]);
+                } else {
+                    biomes[idx] = getBiomeAtBlock(bx, bz);
+                }
             }
         }
         return biomes;
@@ -719,9 +935,21 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
         if (biomes == null || biomes.length < area) {
             biomes = new BiomeGenBase[area];
         }
+        BiomeGenBase[] normal = null;
+        if (outerRingEnabled && outerWorldBiomes != null) {
+            normal = new BiomeGenBase[area];
+            normal = outerWorldBiomes.getBiomeGenAt(normal, x, z, width, length, cacheFlag);
+        }
         for (int dz = 0; dz < length; dz++) {
             for (int dx = 0; dx < width; dx++) {
-                biomes[dx + dz * width] = getBiomeAtBlock(x + dx, z + dz);
+                int bx = x + dx;
+                int bz = z + dz;
+                int idx = dx + dz * width;
+                if (normal != null && isOuterWorld(bx, bz)) {
+                    biomes[idx] = sanitizeOuterBiome(normal[idx]);
+                } else {
+                    biomes[idx] = getBiomeAtBlock(bx, bz);
+                }
             }
         }
         return biomes;
@@ -729,18 +957,37 @@ public final class PresetBiomeManager extends TFWorldChunkManager {
 
     @Override
     public TFFeature getFeatureAt(int mapX, int mapZ, World worldIn) {
+        if (isOuterWorld(mapX + 8, mapZ + 8)) {
+            TFFeature outer = super.getFeatureAt(mapX, mapZ, worldIn);
+            return isAllowedOuterFeature(outer) ? (outer != null ? outer : TFFeature.nothing) : TFFeature.nothing;
+        }
         TFFeature feature = centerFeatures.get(featureKey(mapX >> 4, mapZ >> 4));
         return feature != null ? feature : TFFeature.nothing;
     }
 
     @Override
     public boolean isInFeatureChunk(World worldIn, int mapX, int mapZ) {
+        if (isOuterWorld(mapX + 8, mapZ + 8)) {
+            if (!super.isInFeatureChunk(worldIn, mapX, mapZ)) {
+                return false;
+            }
+            TFFeature outer = getFeatureAt(mapX, mapZ, worldIn);
+            return outer != null && outer != TFFeature.nothing;
+        }
         return centerFeatures.containsKey(featureKey(mapX >> 4, mapZ >> 4));
     }
 
     @Override
     public int getFeatureID(int mapX, int mapZ, World worldIn) {
         return getFeatureAt(mapX, mapZ, worldIn).featureID;
+    }
+
+    @Override
+    public void cleanupCache() {
+        super.cleanupCache();
+        if (outerWorldBiomes != null) {
+            outerWorldBiomes.cleanupCache();
+        }
     }
 
     private static long featureKey(int chunkX, int chunkZ) {

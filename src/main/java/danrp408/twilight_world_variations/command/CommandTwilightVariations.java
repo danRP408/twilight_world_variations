@@ -3,6 +3,7 @@ package danrp408.twilight_world_variations.command;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -92,6 +93,14 @@ public class CommandTwilightVariations extends CommandBase {
         }
         if ("coast".equalsIgnoreCase(args[0])) {
             coast(sender, args);
+            return;
+        }
+        if ("outerring".equalsIgnoreCase(args[0]) && args.length == 1) {
+            outerring(sender);
+            return;
+        }
+        if ("courtyard".equalsIgnoreCase(args[0]) && args.length == 1) {
+            courtyard(sender);
             return;
         }
         if ("lake".equalsIgnoreCase(args[0]) && args.length == 1) {
@@ -215,6 +224,337 @@ public class CommandTwilightVariations extends CommandBase {
         }
         return wrapper;
     }
+
+    /**
+     * G3 acceptance for the optional outer ocean ring: reports the continent/ring/outer zones,
+     * verifies that the ring is an ocean column and the outer world is normal (non-ocean, boss-free
+     * biome) terrain, and scans a 65x65-chunk area of the outer world for features/biomes. All
+     * features found through the generation lookup path must belong to the boss-free whitelist and
+     * no boss-bearing biome may be returned.
+     */
+    private void outerring(ICommandSender sender) {
+        VariationChunkProvider wrapper = limitedMapWrapper(sender);
+        if (wrapper == null) {
+            return;
+        }
+        PresetBiomeManager manager = wrapper.getPresetManager();
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        int thickness = manager.getOuterRingThickness();
+        boolean enabled = manager.isOuterRingEnabled();
+        int z = 8;
+        if (!enabled) {
+            say(sender, String.format(Locale.ROOT,
+                    "[twv outerring] enabled=false thickness=%d note=limited-map-ocean-everywhere manager=%s",
+                    thickness, manager.getClass().getSimpleName()));
+            return;
+        }
+        int ringX = -1;
+        int outerX = -1;
+        int coastX = -1;
+        for (int x = 640; x <= 6000; x += 2) {
+            double margin = manager.coastInlandMargin(x, z);
+            if (coastX < 0 && margin < 0.0D) {
+                coastX = x;
+            }
+            if (ringX < 0 && margin < -(thickness * 0.5D)) {
+                ringX = x;
+            }
+            if (margin <= -(thickness + 640.0D)) {
+                outerX = x;
+                break;
+            }
+        }
+        if (ringX < 0 || outerX < 0) {
+            say(sender, String.format(Locale.ROOT,
+                    "[twv outerring] enabled=true thickness=%d result=error reason=sample-not-found coastX=%d ringX=%d outerX=%d",
+                    thickness, coastX, ringX, outerX));
+            return;
+        }
+        int ringCx = ringX >> 4;
+        int outerCx = outerX >> 4;
+        Chunk ringChunk = tf.getChunkFromChunkCoords(ringCx, z >> 4);
+        Chunk outerChunk = tf.getChunkFromChunkCoords(outerCx, z >> 4);
+        int ringTopY = -1;
+        Block ringTop = null;
+        for (int y = 255; y >= 0; y--) {
+            Block b = ringChunk.getBlock(ringX & 15, y, z & 15);
+            if (b != null && b != Blocks.air) {
+                ringTopY = y;
+                ringTop = b;
+                break;
+            }
+        }
+        int outerTopY = -1;
+        Block outerTop = null;
+        for (int y = 255; y >= 0; y--) {
+            Block b = outerChunk.getBlock(outerX & 15, y, z & 15);
+            if (b != null && b != Blocks.air) {
+                outerTopY = y;
+                outerTop = b;
+                break;
+            }
+        }
+        int outerChunkLandColumns = 0;
+        int outerChunkWaterColumns = 0;
+        int outerChunkMinTop = 256;
+        int outerChunkMaxTop = -1;
+        int outerChunkNonAir = 0;
+        int outerChunkWaterBlocks = 0;
+        int outerChunkMinY = 256;
+        int outerChunkMaxY = -1;
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                boolean topFound = false;
+                for (int y = 255; y >= 0; y--) {
+                    Block b = outerChunk.getBlock(lx, y, lz);
+                    if (b == null || b == Blocks.air) {
+                        continue;
+                    }
+                    outerChunkNonAir++;
+                    if (b.getMaterial() == Material.water) {
+                        outerChunkWaterBlocks++;
+                    }
+                    if (y < outerChunkMinY) {
+                        outerChunkMinY = y;
+                    }
+                    if (y > outerChunkMaxY) {
+                        outerChunkMaxY = y;
+                    }
+                    if (topFound) {
+                        continue;
+                    }
+                    topFound = true;
+                    if (b.getMaterial() == Material.water) {
+                        outerChunkWaterColumns++;
+                    } else {
+                        outerChunkLandColumns++;
+                    }
+                    if (y < outerChunkMinTop) {
+                        outerChunkMinTop = y;
+                    }
+                    if (y > outerChunkMaxTop) {
+                        outerChunkMaxTop = y;
+                    }
+                }
+            }
+        }
+        // Biome scan in the outer world around the outer sample (17x17 samples, 16-block spacing).
+        Map<String, Integer> outerBiomeCounts = new java.util.LinkedHashMap<String, Integer>();
+        int bossBiomes = 0;
+        int oceanBiomes = 0;
+        int outerSamples = 0;
+        for (int dx = -128; dx <= 128; dx += 16) {
+            for (int dz = -128; dz <= 128; dz += 16) {
+                int bx = outerX + dx;
+                int bz = z + dz;
+                outerSamples++;
+                BiomeGenBase biome = manager.getBiomeAtBlock(bx, bz);
+                if (PresetBiomeManager.isBossBiome(biome)) {
+                    bossBiomes++;
+                }
+                if (biome == BiomeGenBase.ocean) {
+                    oceanBiomes++;
+                }
+                String name = biome == null ? "null" : biome.biomeName;
+                Integer prev = outerBiomeCounts.get(name);
+                outerBiomeCounts.put(name, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
+            }
+        }
+        // Feature scan through the generation lookup path (TFFeature.getFeatureDirectlyAt uses the
+        // world's PresetBiomeManager). 65x65 chunks around the outer sample: entirely outside ring.
+        Map<String, Integer> outerFeatureCounts = new java.util.LinkedHashMap<String, Integer>();
+        int outerFeatureTotal = 0;
+        int bossFeatures = 0;
+        int chunksScanned = 0;
+        for (int dcx = -32; dcx <= 32; dcx++) {
+            for (int dcz = -32; dcz <= 32; dcz++) {
+                int cx = outerCx + dcx;
+                int cz = (z >> 4) + dcz;
+                chunksScanned++;
+                TFFeature f = TFFeature.getFeatureDirectlyAt(cx, cz, tf);
+                if (f != null && f != TFFeature.nothing) {
+                    outerFeatureTotal++;
+                    if (PresetBiomeManager.isAllowedOuterFeature(f)) {
+                        String name = f.name == null ? "?" : f.name;
+                        Integer prev = outerFeatureCounts.get(name);
+                        outerFeatureCounts.put(name, Integer.valueOf(prev == null ? 1 : prev.intValue() + 1));
+                    } else {
+                        bossFeatures++;
+                    }
+                }
+            }
+        }
+        int pureOuterChunks = 0;
+        int ringOnlyChunks = 0;
+        for (int dcx = -1; dcx <= 1; dcx++) {
+            for (int dcz = -1; dcz <= 1; dcz++) {
+                int cx = ringCx + dcx;
+                int cz = (z >> 4) + dcz;
+                if (manager.isPureOuterChunk(cx, cz)) {
+                    pureOuterChunks++;
+                } else if (!manager.hasLandInChunk(cx, cz)) {
+                    ringOnlyChunks++;
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv outerring] enabled=true thickness=%d manager=%s coastX=%d ringSample=(%d,%d) ringMargin=%.1f ringInRing=%s ringOuter=%s ringBiome=%s ringTopBlock=%s ringTopY=%d outerSample=(%d,%d) outerMargin=%.1f outerWorld=%s outerBiome=%s outerTopBlock=%s outerTopY=%d outerChunkPureOuter=%s outerChunkHasOuter=%s outerChunkLandColumns=%d outerChunkWaterColumns=%d outerChunkTopRange=[%d..%d] outerChunkNonAir=%d outerChunkWaterBlocks=%d outerChunkYRange=[%d..%d] outerSamples=%d bossBiomes=%d oceanBiomes=%d outerBiomes=%s chunksScanned=%d outerFeatureTotal=%d bossFeatures=%d outerFeatures=%s ringPureOuterChunks=%d ringOnlyChunks=%d",
+                thickness, manager.getClass().getSimpleName(), coastX, ringX, z,
+                Double.valueOf(manager.coastInlandMargin(ringX, z)), Boolean.valueOf(manager.isInOuterOceanRing(ringX, z)),
+                Boolean.valueOf(manager.isOuterWorld(ringX, z)), manager.getBiomeAtBlock(ringX, z).biomeName,
+                ringTop == null ? "null" : ringTop.getUnlocalizedName(), ringTopY, outerX, z,
+                Double.valueOf(manager.coastInlandMargin(outerX, z)), Boolean.valueOf(manager.isOuterWorld(outerX, z)),
+                manager.getBiomeAtBlock(outerX, z).biomeName,
+                outerTop == null ? "null" : outerTop.getUnlocalizedName(), outerTopY,
+                Boolean.valueOf(manager.isPureOuterChunk(outerCx, z >> 4)),
+                Boolean.valueOf(manager.hasOuterWorldColumn(outerCx, z >> 4)), outerChunkLandColumns,
+                outerChunkWaterColumns, outerChunkMinTop, outerChunkMaxTop, outerChunkNonAir,
+                outerChunkWaterBlocks, outerChunkMinY, outerChunkMaxY, outerSamples, bossBiomes,
+                oceanBiomes, outerBiomeCounts.toString(), chunksScanned, outerFeatureTotal, bossFeatures,
+                outerFeatureCounts.toString(), pureOuterChunks, ringOnlyChunks));
+    }
+
+    /**
+     * Acceptance for the Naga Courtyard in any world variation: reports the actual courtyard
+     * feature/SBB/protection predicate and compares underground air (caves/ravines) in a 5x5
+     * courtyard area with a nearby 5x5 control area. Chunks are loaded through the real
+     * ChunkProviderServer.loadChunk path so ChunkEvent.Load (cave cleaner) runs as in gameplay.
+     */
+    private void courtyard(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        IChunkProvider current = cps.currentChunkProvider;
+        PresetBiomeManager manager = null;
+        boolean presetMode = false;
+        if (current instanceof VariationChunkProvider) {
+            VariationChunkProvider wrapper = (VariationChunkProvider) current;
+            if (wrapper.getVariation() == WorldVariation.LIMITED_MAP && wrapper.getPresetManager() != null) {
+                manager = wrapper.getPresetManager();
+                presetMode = true;
+            }
+        }
+        int[] bounds = null;
+        int centerX = 0;
+        int centerZ = 0;
+        if (presetMode) {
+            bounds = manager.getNagaCourtyardBoundsBlocks();
+            if (bounds != null) {
+                centerX = bounds[0] + 52;
+                centerZ = bounds[1] + 52;
+            }
+        } else {
+            // NORMAL / SKYLANDS: probe nearby native 16-chunk feature-grid regions.
+            outer:
+            for (int rx = -16; rx <= 16; rx++) {
+                for (int rz = -16; rz <= 16; rz++) {
+                    net.minecraft.util.ChunkCoordinates center = TFFeature.getNearestCenterXYZ(rx * 16, rz * 16, tf);
+                    int fcx = center.posX >> 4;
+                    int fcz = center.posZ >> 4;
+                    if (TFFeature.getFeatureDirectlyAt(fcx, fcz, tf) == TFFeature.nagaCourtyard) {
+                        centerX = (fcx << 4) + 8;
+                        centerZ = (fcz << 4) + 8;
+                        bounds = danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner
+                                .boundsAround(centerX, centerZ);
+                        break outer;
+                    }
+                }
+            }
+        }
+        if (bounds == null) {
+            say(sender, "[twv courtyard] found=false note=no-naga-courtyard-in-search-range variation="
+                    + (current instanceof VariationChunkProvider ? ((VariationChunkProvider) current).getVariation() : "UNWRAPPED"));
+            return;
+        }
+        int centerCx = centerX >> 4;
+        int centerCz = centerZ >> 4;
+        int courtyardAir = 0;
+        int courtyardChunks = 0;
+        for (int dcx = -2; dcx <= 2; dcx++) {
+            for (int dcz = -2; dcz <= 2; dcz++) {
+                Chunk chunk = cps.loadChunk(centerCx + dcx, centerCz + dcz);
+                courtyardChunks++;
+                if (chunk != null) {
+                    for (int lx = 0; lx < 16; lx++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            for (int y = 1; y <= 22; y++) {
+                                if (chunk.getBlock(lx, y, lz) == Blocks.air) {
+                                    courtyardAir++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        int controlCx = centerCx + 12;
+        int controlCz = centerCz;
+        int controlAir = 0;
+        int controlChunks = 0;
+        for (int dcx = -2; dcx <= 2; dcx++) {
+            for (int dcz = -2; dcz <= 2; dcz++) {
+                Chunk chunk = cps.loadChunk(controlCx + dcx, controlCz + dcz);
+                controlChunks++;
+                if (chunk != null) {
+                    for (int lx = 0; lx < 16; lx++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            for (int y = 1; y <= 22; y++) {
+                                if (chunk.getBlock(lx, y, lz) == Blocks.air) {
+                                    controlAir++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        TFFeature actual = presetMode ? manager.getActualFeatureNear(centerX, centerZ)
+                : TFFeature.getFeatureDirectlyAt(centerCx, centerCz, tf);
+        String reqAch = "null";
+        try {
+            java.lang.reflect.Field f = TFFeature.class.getDeclaredField("requiredAchievement");
+            f.setAccessible(true);
+            Object val = actual == null ? null : f.get(actual);
+            if (val instanceof net.minecraft.stats.Achievement) {
+                reqAch = ((net.minecraft.stats.Achievement) val).statId;
+            }
+        } catch (Throwable ignored) {
+        }
+        twilightforest.world.ChunkProviderTwilightForest cp =
+                ((twilightforest.world.WorldProviderTwilightForest) tf.provider).getChunkProvider();
+        StructureBoundingBox sbb = cp == null ? null : cp.getFullSBBNear(centerX, centerZ, 100);
+        boolean desiredProtect = false;
+        String runtimeAura = "?";
+        try {
+            net.minecraft.entity.player.EntityPlayerMP probe = twvCreateTestPlayer(server, tf,
+                    centerX + 0.5D, 64.0D, centerZ + 0.5D, 0.0F);
+            if (presetMode) {
+                desiredProtect = danrp408.twilight_world_variations.world.PresetStructureProtection
+                        .isActualStructureProtected(manager, tf, probe);
+            }
+            Boolean vanillaWouldProtect = Boolean.valueOf(
+                    actual != null && actual.hasProtectionAura && !actual.doesPlayerHaveRequiredAchievement(probe));
+            runtimeAura = "vanillaWouldProtect=" + vanillaWouldProtect + ",correctedProtected=" + desiredProtect;
+            tf.playerEntities.remove(probe);
+            probe.setDead();
+        } catch (Throwable t) {
+            runtimeAura = "probe-error=" + t.toString();
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv courtyard] found=true variation=%s center=(%d,%d) centerChunk=(%d,%d) bounds=[%d,%d..%d,%d] actualFeature=%s hasProtectionAura=%s requiredAchievement=%s correctedProtection=%s %s sbb=%s courtyardChunks=%d courtyardCaveAirY1_22=%d controlOriginChunk=(%d,%d) controlChunks=%d controlCaveAirY1_22=%d carverSuppression=%s cleanerBounds=%s cleanedChunks=%d filledAirBlocks=%d",
+                presetMode ? "LIMITED_MAP" : "NATIVE_GRID", centerX, centerZ, centerCx, centerCz, bounds[0], bounds[1],
+                bounds[2], bounds[3], actual == null ? "null" : actual.name,
+                actual != null && actual.hasProtectionAura, reqAch, Boolean.valueOf(desiredProtect), runtimeAura,
+                sbb == null ? "null" : "[" + sbb.minX + "," + sbb.minY + "," + sbb.minZ + ".." + sbb.maxX + "," + sbb.maxY + "," + sbb.maxZ + "]",
+                courtyardChunks, courtyardAir, controlCx, controlCz, controlChunks, controlAir,
+                Boolean.valueOf(presetMode ? manager.isNagaCourtyardChunk(centerCx, centerCz) : true),
+                java.util.Arrays.toString(danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner
+                        .findCourtyardBounds(tf, centerCx, centerCz)),
+                danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner.getCleanedChunks(),
+                danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner.getFilledAirBlocks()));
+    }
+
 
     /**
      * Column-by-column acceptance for the rebuilt coast and the normalised water table.
@@ -2105,8 +2445,11 @@ public class CommandTwilightVariations extends CommandBase {
             int footY = (int) Math.floor(player.boundingBox.minY - 0.01D);
             int footZ = (int) Math.floor(player.posZ);
             net.minecraft.block.Block footBlock = tf.getBlock(footX, footY, footZ);
+            net.minecraft.block.Block wallProbe100 = tf.getBlock(0, 100, 8);
+            net.minecraft.block.Block wallProbe101 = tf.getBlock(0, 101, 8);
+            net.minecraft.block.Block wallProbe102 = tf.getBlock(0, 102, 8);
             say(sender, String.format(Locale.ROOT,
-                    "[twv nagastun-status] found=true mode=%s enabled=[charge=%s,gaze=%s,regen=%s,angry=%s] state=%s stateCounter=%d angryChosen=%s stunned=%s stunTicks=%d nagaHealth=%.1f nagaStartHealth=%.1f nagaDisplacement=%s nagaPos=%s nagaYaw=%.1f nagaTicksExisted=%d nagaSegments=%d nagaLoaded=%s nagaIsDead=%s worldTime=%d critRings=%d angryBursts=%d blocksDestroyed=%d chargeShieldStuns=%d angryShieldBreaks=%d playerHealth=%.1f shieldRawDamage=%d shieldRawTotal=%d shieldLockoutTicks=%d shieldBlocking=%s playerVelocity=%s playerPos=%s footBlock=%s target=%s",
+                    "[twv nagastun-status] found=true mode=%s enabled=[charge=%s,gaze=%s,regen=%s,angry=%s] state=%s stateCounter=%d angryChosen=%s stunned=%s stunTicks=%d nagaHealth=%.1f nagaStartHealth=%.1f nagaDisplacement=%s nagaPos=%s nagaBB=%s nagaNoClip=%s nagaYaw=%.1f nagaTicksExisted=%d nagaSegments=%d nagaLoaded=%s nagaIsDead=%s worldTime=%d critRings=%d angryBursts=%d blocksDestroyed=%d mobGriefingTF=%s mobGriefingOW=%s chargeShieldStuns=%d angryShieldBreaks=%d playerHealth=%.1f shieldRawDamage=%d shieldRawTotal=%d shieldLockoutTicks=%d shieldBlocking=%s playerVelocity=%s playerPos=%s footBlock=%s wallProbe=%s/%s/%s target=%s",
                     twvNagaTestMode, ModConfig.nagaChargeEnabled, ModConfig.nagaGazeEnabled,
                     ModConfig.nagaRegenerationEnabled, ModConfig.nagaAngryChargeEnabled,
                     twvNagaStateName(naga), st == null ? -1 : st.stateCounter,
@@ -2114,12 +2457,18 @@ public class CommandTwilightVariations extends CommandBase {
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getStunTicks(naga),
                     naga.getHealth(), twvNagaStartHealth,
                     twvFmt3(naga.posX - twvNagaStartX, naga.posY - twvNagaStartY, naga.posZ - twvNagaStartZ),
-                    twvFmt3(naga.posX, naga.posY, naga.posZ), naga.rotationYaw, naga.ticksExisted,
+                    twvFmt3(naga.posX, naga.posY, naga.posZ),
+                    String.format(Locale.ROOT, "(%.2f,%.2f,%.2f..%.2f,%.2f,%.2f)", naga.boundingBox.minX,
+                            naga.boundingBox.minY, naga.boundingBox.minZ, naga.boundingBox.maxX,
+                            naga.boundingBox.maxY, naga.boundingBox.maxZ), naga.noClip,
+                    naga.rotationYaw, naga.ticksExisted,
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getSegmentCount(naga),
                     naga.worldObj.loadedEntityList.contains(naga), naga.isDead, tf.getTotalWorldTime(),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getCritRingsSpawned(),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getAngryParticleBursts(),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getBlocksDestroyed(),
+                    Boolean.valueOf(tf.getGameRules().getGameRuleBooleanValue("mobGriefing")),
+                    Boolean.valueOf(server.worldServers[0].getGameRules().getGameRuleBooleanValue("mobGriefing")),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getChargeShieldStuns(),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getAngryShieldBreaks(),
                     player.getHealth(),
@@ -2130,6 +2479,9 @@ public class CommandTwilightVariations extends CommandBase {
                     twvFmt3(player.motionX, player.motionY, player.motionZ),
                     twvFmt3(player.posX, player.posY, player.posZ),
                     footBlock == null ? "null" : footBlock.getUnlocalizedName(),
+                    wallProbe100 == null ? "null" : wallProbe100.getUnlocalizedName(),
+                    wallProbe101 == null ? "null" : wallProbe101.getUnlocalizedName(),
+                    wallProbe102 == null ? "null" : wallProbe102.getUnlocalizedName(),
                     st == null || st.target == null ? "none" : st.target.getCommandSenderName()));
             return;
         }

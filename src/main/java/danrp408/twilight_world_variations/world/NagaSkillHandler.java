@@ -27,6 +27,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S2APacketParticles;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.DamageSource;
@@ -97,6 +98,36 @@ public final class NagaSkillHandler {
     private static final int CRIT_RING_POINTS = 16;
     private static final double CHARGE_PAST_TARGET = 5.0D;
     private static final int CHARGE_MAX_TICKS = 80;
+    /**
+     * Latest behaviour requirement: when mobGriefing is false the Naga must not destroy blocks
+     * in any form (charge smash, gaze/crumble, leaves or any other path); when mobGriefing is
+     * true its normal block destruction is allowed again. Every destruction helper below is
+     * guarded by this check.
+     */
+    private static boolean nagaMayDestroyBlocks(World world) {
+        if (!ModConfig.nagaGriefingEnabled) {
+            return false; // config switch off: the Naga never destroys blocks
+        }
+        if (world == null || world.getGameRules() == null
+                || !world.getGameRules().getGameRuleBooleanValue("mobGriefing")) {
+            return false;
+        }
+        // In 1.7.10 the vanilla /gamerule command edits the overworld's GameRules while the
+        // Twilight Forest dimension can keep its own WorldInfo/GameRules copy. Honour the
+        // overworld (global command) value as well so "/gamerule mobGriefing false" disables the
+        // Naga's block destruction in the Twilight Forest too. Destruction is only allowed when
+        // both the local dimension and the overworld rules are true.
+        try {
+            MinecraftServer server = MinecraftServer.getServer();
+            if (server != null && server.worldServers != null && server.worldServers.length > 0
+                    && server.worldServers[0] != null && server.worldServers[0].getGameRules() != null
+                    && !server.worldServers[0].getGameRules().getGameRuleBooleanValue("mobGriefing")) {
+                return false;
+            }
+        } catch (Throwable ignored) {
+        }
+        return true;
+    }
 
     public enum State {
         CIRCLE,
@@ -1030,6 +1061,9 @@ public final class NagaSkillHandler {
     }
 
     private void breakBlocksInNagaBox(EntityTFNaga naga, double forwardX, double forwardZ, boolean leavesOnly) {
+        if (!nagaMayDestroyBlocks(naga.worldObj)) {
+            return;
+        }
         World world = naga.worldObj;
         if (world == null || world.isRemote) {
             return;
@@ -1061,6 +1095,9 @@ public final class NagaSkillHandler {
     }
 
     private void crumbleBelowTarget(EntityTFNaga naga, EntityPlayer target, int range) {
+        if (!nagaMayDestroyBlocks(naga.worldObj)) {
+            return;
+        }
         World world = naga.worldObj;
         if (world == null || world.isRemote || target == null) {
             return;
@@ -1104,6 +1141,9 @@ public final class NagaSkillHandler {
     }
 
     private boolean destroyBlockForNaga(World world, int x, int y, int z, Block block) {
+        if (!nagaMayDestroyBlocks(world)) {
+            return false;
+        }
         if (block == null || block == Blocks.air) {
             return false;
         }

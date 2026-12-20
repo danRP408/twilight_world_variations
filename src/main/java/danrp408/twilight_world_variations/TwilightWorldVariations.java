@@ -71,6 +71,11 @@ public class TwilightWorldVariations {
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
         // High-version-inspired Naga skills (charge/gaze/regeneration/angry charge): Forge LivingHurtEvent / LivingUpdateEvent listeners.
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.NagaSkillHandler.INSTANCE);
+        // LIMITED_MAP: align TF's structure-protection aura with the feature actually placed by the preset layout.
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.PresetStructureProtection.INSTANCE);
+        // All world variants: backfill any remaining caves/ravines in Naga Courtyard chunks on load (also repairs existing saves).
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner.INSTANCE);
         cpw.mods.fml.common.FMLCommonHandler.instance().bus()
                 .register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
         // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).

@@ -30,6 +30,7 @@ public final class ModConfig {
     public static final String NAGA_GAZE = "nagaGaze";
     public static final String NAGA_REGENERATION = "nagaRegeneration";
     public static final String NAGA_ANGRY_CHARGE = "nagaAngryCharge";
+    public static final String NAGA_GRIEFING = "nagaGriefing";
 
     public static WorldVariation variation = WorldVariation.NORMAL;
     public static boolean debugLogging = false;
@@ -41,9 +42,13 @@ public final class ModConfig {
     public static boolean nagaGazeEnabled = true;
     public static boolean nagaRegenerationEnabled = true;
     public static boolean nagaAngryChargeEnabled = true;
+    /** Allow Naga block destruction while mobGriefing is true; when disabled the Naga never destroys blocks. */
+    public static boolean nagaGriefingEnabled = true;
     public static int limitedMapSizeChunks = 129;
     public static int limitedMapEdgeForestWidth = 148;
     public static int limitedMapCoastRoughness = 28;
+    public static boolean limitedMapOuterRingEnabled = false;
+    public static int limitedMapOuterRingThickness = 256;
     public static int skylandsCellChunks = 8;
     public static int skylandsRadiusMin = 76;
     public static int skylandsRadiusMax = 104;
@@ -118,6 +123,10 @@ public final class ModConfig {
         Property nagaAngryChargeProp = cfg.get(NAGA_ANGRY_CHARGE, "enabled", true, nagaAngryChargeComment);
         nagaAngryChargeProp.comment = nagaAngryChargeComment;
         nagaAngryChargeEnabled = nagaAngryChargeProp.getBoolean(true);
+        String nagaGriefingComment = "Naga block destruction follows the mobGriefing gamerule when enabled: mobGriefing=false (in the Twilight Forest dimension or the overworld) prevents the Naga from destroying blocks in any form (charge smash, gaze/crumble, leaves and any other path), while mobGriefing=true restores normal destruction (charge smashes blocks, gaze breaks blocks around and under the player's feet). When this option is disabled the Naga never destroys blocks regardless of mobGriefing. Default: true.";
+        Property nagaGriefingProp = cfg.get(NAGA_GRIEFING, "enabled", true, nagaGriefingComment);
+        nagaGriefingProp.comment = nagaGriefingComment;
+        nagaGriefingEnabled = nagaGriefingProp.getBoolean(true);
         // Migration: the old shield-stun configuration category was removed when its behaviour
         // became part of the charge skill. Drop it from existing config files on the next load.
         for (String categoryName : cfg.getCategoryNames().toArray(new String[0])) {
@@ -139,6 +148,12 @@ public final class ModConfig {
                 "Width in blocks of the plain Twilight Forest rim outside the 80x80-chunk preset content: the edge forest ring lies between 640 blocks from the centre (the preset edge) and the noise-free coastline. 0 means no plain-forest rim at all (the coast starts right at the preset edge, moved in or out by coastRoughness). The effective coast is also limited by sizeChunks (half size in blocks = sizeChunks * 8); a rim wider than sizeChunks * 8 - 640 is cut off by the limited world size. With very small values outer structures (the Final Castle reaches about 723 blocks) can end up in the ocean.");
         limitedMapCoastRoughness = readInt(cfg, LIMITED_MAP, "coastRoughness", 28, 0, 256,
                 "Amplitude in blocks of the fractal noise that makes the coastline ragged. The shoreline can move up to +/- this many blocks around the noise-free coast (640 + edgeForestWidth blocks from the centre). 0 gives a straight, noise-free square coast; larger values give a more ragged, mottled coast. Applies to the LIMITED_MAP ocean only.");
+        String outerRingEnabledComment = "Turn the endless LIMITED_MAP ocean into a thick ocean ring surrounding the continent. Outside that ring the world becomes an infinite normal Twilight Forest world whose biomes and structures never contain bosses (boss-bearing biomes are replaced by ordinary forest and boss structures are not generated). Has no effect unless worldVariation=LIMITED_MAP. Default: false.";
+        Property outerRingEnabledProp = cfg.get(LIMITED_MAP, "outerRingEnabled", false, outerRingEnabledComment);
+        outerRingEnabledProp.comment = outerRingEnabledComment;
+        limitedMapOuterRingEnabled = outerRingEnabledProp.getBoolean(false);
+        limitedMapOuterRingThickness = readInt(cfg, LIMITED_MAP, "outerRingThickness", 256, 16, 8192,
+                "Thickness in blocks of the ocean ring surrounding the continent when outerRingEnabled=true. The ring starts at the noise-shaped coastline and extends this many blocks outward; everything beyond it is the infinite boss-free outer world. Default 256 blocks.");
         skylandsCellChunks = readInt(cfg, SKYLANDS, "cellSizeChunks", 8, 2, 64,
                 "Ignored; kept only for configuration compatibility. SKYLANDS uses the original Twilight Forest 16x16-chunk feature grid as its cell grid.");
         skylandsRadiusMin = readInt(cfg, SKYLANDS, "radiusMin", 76, 4, 512,
@@ -183,13 +198,14 @@ public final class ModConfig {
         } catch (RuntimeException e) {
             LOGGER.warn("[TwilightWorldVariations] Could not save main.cfg: {}", e.toString());
         }
-        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false), nagaCharge.enabled={} (default true), nagaGaze.enabled={} (default true), nagaRegeneration.enabled={} (default true), nagaAngryCharge.enabled={} (default true)",
+        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), limitedMap.outerRingEnabled={} (default false), limitedMap.outerRingThickness={} (default 256), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false), nagaCharge.enabled={} (default true), nagaGaze.enabled={} (default true), nagaRegeneration.enabled={} (default true), nagaAngryCharge.enabled={} (default true), nagaGriefing.enabled={} (default true)",
                 cfg.getConfigFile().getAbsolutePath(), variation, debugLogging, worldTreeEnabled, limitedMapSizeChunks,
-                limitedMapEdgeForestWidth, limitedMapCoastRoughness, skylandsCellChunks, skylandsRadiusMin,
+                limitedMapEdgeForestWidth, limitedMapCoastRoughness, limitedMapOuterRingEnabled,
+                limitedMapOuterRingThickness, skylandsCellChunks, skylandsRadiusMin,
                 skylandsRadiusMax, skylandsChancePercent, skylandsIslandDepth, auroraRingRadius, auroraVisibleRange,
                 worldTreeFloraEnabled, floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight,
                 floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled, nagaChargeEnabled, nagaGazeEnabled,
-                nagaRegenerationEnabled, nagaAngryChargeEnabled);
+                nagaRegenerationEnabled, nagaAngryChargeEnabled, nagaGriefingEnabled);
     }
 
     private static int readInt(Configuration cfg, String category, String key, int defaultValue, int min, int max,
@@ -225,7 +241,8 @@ public final class ModConfig {
     /** Immutable copy of the configuration for one world/dimension. */
     public static Settings snapshot() {
         return new Settings(variation, debugLogging, worldTreeEnabled, limitedMapSizeChunks,
-                limitedMapEdgeForestWidth, limitedMapCoastRoughness, skylandsCellChunks, skylandsRadiusMin,
+                limitedMapEdgeForestWidth, limitedMapCoastRoughness, limitedMapOuterRingEnabled,
+                limitedMapOuterRingThickness, skylandsCellChunks, skylandsRadiusMin,
                 skylandsRadiusMax, skylandsChancePercent, skylandsIslandDepth, worldTreeFloraEnabled,
                 floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight, floraMoonLilyWeight,
                 floraPlantsPerTree);
@@ -238,6 +255,8 @@ public final class ModConfig {
         public final int limitedMapSizeChunks;
         public final int limitedMapEdgeForestWidth;
         public final int limitedMapCoastRoughness;
+        public final boolean limitedMapOuterRingEnabled;
+        public final int limitedMapOuterRingThickness;
         public final int skylandsCellChunks;
         public final int skylandsRadiusMin;
         public final int skylandsRadiusMax;
@@ -252,6 +271,7 @@ public final class ModConfig {
 
         private Settings(WorldVariation variation, boolean debugLogging, boolean worldTreeEnabled,
                 int limitedMapSizeChunks, int limitedMapEdgeForestWidth, int limitedMapCoastRoughness,
+                boolean limitedMapOuterRingEnabled, int limitedMapOuterRingThickness,
                 int skylandsCellChunks, int skylandsRadiusMin, int skylandsRadiusMax, int skylandsChancePercent,
                 int skylandsIslandDepth, boolean worldTreeFloraEnabled, int floraVanillaFlowerWeight,
                 int floraStarBloomWeight, int floraGlowGrassWeight, int floraMoonLilyWeight, int floraPlantsPerTree) {
@@ -261,6 +281,8 @@ public final class ModConfig {
             this.limitedMapSizeChunks = limitedMapSizeChunks;
             this.limitedMapEdgeForestWidth = limitedMapEdgeForestWidth;
             this.limitedMapCoastRoughness = limitedMapCoastRoughness;
+            this.limitedMapOuterRingEnabled = limitedMapOuterRingEnabled;
+            this.limitedMapOuterRingThickness = limitedMapOuterRingThickness;
             this.skylandsCellChunks = skylandsCellChunks;
             this.skylandsRadiusMin = skylandsRadiusMin;
             this.skylandsRadiusMax = skylandsRadiusMax;
