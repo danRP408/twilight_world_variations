@@ -119,7 +119,7 @@ public final class ModConfig {
         Property nagaRegenerationProp = cfg.get(NAGA_REGENERATION, "enabled", true, nagaRegenerationComment);
         nagaRegenerationProp.comment = nagaRegenerationComment;
         nagaRegenerationEnabled = nagaRegenerationProp.getBoolean(true);
-        String nagaAngryChargeComment = "Naga angry charge: when the Naga's health is below 75%, its charge may turn into an angry charge; the lower its health (and the higher the difficulty) the more likely it is, up to a 50% chance. During the angry state its head glows red and angry particles appear above it. Shields cannot block an angry charge; if the player tries to block with a shield, the player still takes 4 damage, the shield is broken and cannot be used for 10 seconds. Default: true.";
+        String nagaAngryChargeComment = "Naga angry charge: when the Naga's health is below 75%, its charge always becomes an angry charge and the normal charge is never used; at or above 75% health only the normal charge is used. If this option is disabled, the Naga does not charge at all while its health is below 75% (it never falls back to a normal charge below the threshold). During the angry state its head glows red and angry particles appear above it. Shields cannot block an angry charge; if the player tries to block with a shield, the player still takes 4 damage, the shield is broken and cannot be used for 10 seconds. Default: true.";
         Property nagaAngryChargeProp = cfg.get(NAGA_ANGRY_CHARGE, "enabled", true, nagaAngryChargeComment);
         nagaAngryChargeProp.comment = nagaAngryChargeComment;
         nagaAngryChargeEnabled = nagaAngryChargeProp.getBoolean(true);

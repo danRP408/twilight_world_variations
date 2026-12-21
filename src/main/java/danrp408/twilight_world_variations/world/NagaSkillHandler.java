@@ -274,25 +274,29 @@ public final class NagaSkillHandler {
         return (int) left;
     }
 
-    /** High-version chance formula (0 above/at 75% health, rising as health falls and with difficulty, max 0.5). */
+    /** Test hook: clear the temporary shield lockout of a test player. */
+    public static void clearShieldLockoutForTest(EntityPlayer player) {
+        if (player != null) {
+            SHIELD_LOCKOUT_UNTIL.remove(player.getUniqueID());
+        }
+    }
+
+    /**
+     * Deterministic angry-charge rule: 1.0 below 75% health (the charge must be an angry charge),
+     * 0.0 at or above 75% health (only the normal charge is used).
+     */
     public static float getAngryChargeChance(EntityTFNaga naga) {
         if (naga == null || naga.getMaxHealth() <= 0.0F) {
             return 0.0F;
         }
         float healthFraction = naga.getHealth() / naga.getMaxHealth();
-        if (healthFraction >= 0.75F) {
-            return 0.0F; // no angry charge chance at or above 75% health
-        }
-        float healthRatio = 1.0F - healthFraction - 0.25F;
-        int difficultyId = naga.worldObj == null ? 1 : naga.worldObj.difficultySetting.getDifficultyId();
-        float chance = healthRatio + difficultyId * 0.05F;
-        if (chance < 0.0F) {
-            chance = 0.0F;
-        }
-        if (chance > 0.5F) {
-            chance = 0.5F;
-        }
-        return chance;
+        return healthFraction < 0.75F ? 1.0F : 0.0F;
+    }
+
+    /** True strictly below 75% of max health. */
+    private static boolean isBelowAngryThreshold(EntityTFNaga naga) {
+        return naga != null && naga.getMaxHealth() > 0.0F
+                && naga.getHealth() / naga.getMaxHealth() < 0.75F;
     }
 
     /** Debug/test hook: force a Naga to begin a charge at its current target (normal or angry). */
@@ -319,6 +323,23 @@ public final class NagaSkillHandler {
         st.target = target;
         st.angryChosen = angry;
         st.angryCalculated = true;
+        st.stunTicks = 0;
+        INSTANCE.beginIntimidate(naga, st);
+    }
+
+    /**
+     * Debug/test hook: begin the intimidate pause and let the real health-threshold rule choose
+     * the charge type (<75% angry charge, >=75% normal charge) at the end of the pause.
+     */
+    public static void debugForceIntimidateAuto(EntityTFNaga naga, EntityPlayer target) {
+        NagaState st = STATES.get(naga);
+        if (st == null) {
+            st = new NagaState();
+            STATES.put(naga, st);
+        }
+        st.target = target;
+        st.angryChosen = false;
+        st.angryCalculated = false;
         st.stunTicks = 0;
         INSTANCE.beginIntimidate(naga, st);
     }
@@ -582,22 +603,15 @@ public final class NagaSkillHandler {
                 break;
             case INTIMIDATE:
                 st.clockwise = !st.clockwise;
-                boolean angry = st.angryChosen && ModConfig.nagaAngryChargeEnabled && ModConfig.nagaChargeEnabled;
                 if (target != null && ModConfig.nagaGazeEnabled
                         && target.boundingBox.minY > naga.boundingBox.maxY + 0.1D) {
                     INSTANCE.beginGaze(naga, st);
-                } else if (ModConfig.nagaChargeEnabled) {
-                    INSTANCE.beginCharge(naga, st, angry);
                 } else {
-                    beginCircle(naga, st);
+                    startChargeAccordingToHealth(naga, st);
                 }
                 break;
             case GAZE:
-                if (ModConfig.nagaChargeEnabled) {
-                    beginCharge(naga, st, st.angryChosen && ModConfig.nagaAngryChargeEnabled);
-                } else {
-                    beginCircle(naga, st);
-                }
+                startChargeAccordingToHealth(naga, st);
                 break;
             case CHARGE:
             case ANGRY_CHARGE:
@@ -607,6 +621,27 @@ public final class NagaSkillHandler {
                 beginCircle(naga, st);
                 break;
         }
+    }
+
+    /**
+     * Charge selection is deterministic by current health:
+     *   - below 75%: only ANGRY_CHARGE is allowed (if angry charge or charge is disabled, no charge);
+     *   - at or above 75%: only the normal CHARGE is allowed.
+     */
+    private void startChargeAccordingToHealth(EntityTFNaga naga, NagaState st) {
+        if (!ModConfig.nagaChargeEnabled) {
+            beginCircle(naga, st);
+            return;
+        }
+        if (isBelowAngryThreshold(naga)) {
+            if (ModConfig.nagaAngryChargeEnabled) {
+                beginCharge(naga, st, true);
+            } else {
+                beginCircle(naga, st); // never fall back to a normal charge below 75%
+            }
+            return;
+        }
+        beginCharge(naga, st, false);
     }
 
     private void beginCircle(EntityTFNaga naga, NagaState st) {
@@ -778,10 +813,10 @@ public final class NagaSkillHandler {
     private void tickIntimidate(EntityTFNaga naga, NagaState st, EntityPlayer target) {
         if (!st.angryCalculated) {
             st.angryCalculated = true;
-            boolean canBeAngry = ModConfig.nagaAngryChargeEnabled && ModConfig.nagaChargeEnabled;
-            float chance = canBeAngry ? getAngryChargeChance(naga) : 0.0F;
-            float roll = naga.getRNG().nextFloat() * 0.75F;
-            st.angryChosen = canBeAngry && roll < chance;
+            // Deterministic threshold: below 75% the next charge is always the angry charge;
+            // at or above 75% it is always the normal charge. No probability roll.
+            st.angryChosen = ModConfig.nagaChargeEnabled && ModConfig.nagaAngryChargeEnabled
+                    && isBelowAngryThreshold(naga);
         }
         halt(naga);
         applyGravityOnly(naga);
@@ -802,13 +837,26 @@ public final class NagaSkillHandler {
     }
 
     private void tickCharge(EntityTFNaga naga, NagaState st, EntityPlayer target) {
-        if (st.state == State.CHARGE && !ModConfig.nagaChargeEnabled) {
-            beginCircle(naga, st);
-            return;
+        if (st.state == State.CHARGE) {
+            if (!ModConfig.nagaChargeEnabled) {
+                beginCircle(naga, st);
+                return;
+            }
+            if (isBelowAngryThreshold(naga)) {
+                // Health dropped below 75% while a normal charge was underway: never keep using
+                // the normal charge below the threshold. Upgrade to angry if enabled, otherwise
+                // abort the charge entirely.
+                if (ModConfig.nagaAngryChargeEnabled) {
+                    beginCharge(naga, st, true);
+                } else {
+                    beginCircle(naga, st);
+                }
+                return;
+            }
         }
         if (st.state == State.ANGRY_CHARGE && (!ModConfig.nagaChargeEnabled || !ModConfig.nagaAngryChargeEnabled)) {
-            if (ModConfig.nagaChargeEnabled) {
-                beginCharge(naga, st, false); // fall back to a normal, blockable charge
+            if (ModConfig.nagaChargeEnabled && !isBelowAngryThreshold(naga)) {
+                beginCharge(naga, st, false); // above the threshold a normal charge is allowed
             } else {
                 beginCircle(naga, st);
             }

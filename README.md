@@ -2,7 +2,18 @@
 
 基于废案和高版本内容的暮色森林的世界生成附属模组，提供可配置的世界变种：**SKYLANDS 浮空岛世界**、**LIMITED_MAP 预设“超级维度大陆”**，以及其他功能。
 
-- 当前版本：**0.1.1-1.7.10**（仅 Minecraft 1.7.10；高版本 1.20.1 / 1.21.1 的 LIMITED_MAP 见[路线图](#路线图与当前状态)，尚未开始）
+- 当前版本：**0.2-1.7.10**（仅 Minecraft 1.7.10；高版本 1.20.1 / 1.21.1 的 LIMITED_MAP 见[路线图](#路线图与当前状态)，尚未开始）
+
+
+## v0.2-1.7.10 更新内容
+
+- **娜迦愤怒冲撞改为确定性血量阈值**：生命值低于 75% 时冲撞必定变为愤怒冲撞，绝不使用普通冲撞（不再按血量/难度概率触发）；正好 75% 及以上只使用普通冲撞。`nagaAngryCharge.enabled=false` 时低于 75% 不发动冲撞（不退回普通冲撞）；普通冲撞进行中血量跌破 75% 会立即升级为愤怒冲撞（配置禁用则中止冲锋）。
+- **新增 `nagaGriefing.enabled` 配置（默认 `true`）**：启用时娜迦破坏方块遵循 `mobGriefing`——`mobGriefing=false` 时不以任何形式破坏方块（冲撞破块、凝视拆方块、树叶破坏等全部禁用），`true` 时恢复正常；同时检查暮色维度与主世界的 `GameRules`，任一为 `false` 都禁止破坏，修复 1.7.10 中 `/gamerule mobGriefing false` 只修改主世界导致暮色维度仍能破坏的问题。关闭该配置项时无论 `mobGriefing` 如何娜迦都不破坏方块。
+- **娜迦庭院不再生成洞穴（全变体 + 旧存档修复）**：新增 `NagaCourtyardCaveCleaner`，在 `NORMAL`、`SKYLANDS`、`LIMITED_MAP` 的庭院区块加载时（含已生成旧存档）把地下残余洞穴空气回填为石头并保存；`LIMITED_MAP` 新生成区块继续通过无操作 `NoopCaves`/`NoopRavines` 从源头抑制洞穴与峡谷。
+- **修复 LIMITED_MAP 娜迦庭院误显示的绿色保护结界**：新增 `PresetStructureProtection`，按实际预设布局的 feature 与真实结构包围盒发送正确的保护/清除数据包；娜迦庭院（无前置成就）不再出现绿色结界，已解锁结构也不显示，真正未解锁的其它 Boss 结构仍正常保护。
+- **新增 LIMITED_MAP “超级维度大陆”外围**：`limitedMap.outerRingEnabled`（默认 `false`）与 `limitedMap.outerRingThickness`（默认 `256`，范围 `16–8192`）。启用后把原无限海洋改为环绕大陆的可调粗海洋环，环外为无限的普通暮色森林世界且所有带 Boss 的群系与结构都被过滤（无 Boss）；关闭时保持原版大陆+海洋生成。
+- **新增审计与测试辅助命令**：`/twv outerring`（外围环分区、群系、结构统计）、`/twv courtyard`（庭院范围、保护谓词与洞穴清理统计，支持所有世界变体）、`/twv nagastun setupautolow` / `setupautohigh`（74% 与 75% 血量冲撞类型验证）等。
+
 
 ---
 
@@ -65,11 +76,11 @@
 
 - **方块破坏策略（最新）**：由配置项 `nagaGriefing.enabled`（默认 `true`）控制：启用时娜迦遵循 `mobGriefing` 规则——`mobGriefing=false` 时不以任何形式破坏方块（冲撞破块、凝视拆方块、树叶破坏、原版破块路径全部禁用），`mobGriefing=true` 时恢复正常（冲撞破坏路径上可破坏方块含黑曜石、凝视破坏玩家脚周围及正下方方块、碰撞破坏树叶）；关闭该配置项时娜迦无论 `mobGriefing` 如何都不以任何形式破坏方块。1.7.10 中 `/gamerule mobGriefing false` 默认只修改主世界 GameRules，而暮色维度可能保留独立的 `mobGriefing=true`；本模组同时检查暮色维度与主世界的规则，任一为 `false` 都禁止娜迦破坏方块，两者均为 `true` 且配置项启用时才允许。其余冲撞击退/盾牌格挡击晕/暴击粒子/凝视状态/再生/愤怒冲撞等行为不受影响。
 
-- **冲撞** `nagaCharge.enabled`：绕圈后短暂停住，把面部快速转向玩家（30°/tick），随后沿锁定方向快速直线冲锋（0.85 格/tick），`mobGriefing=true` 时破坏路径上可破坏方块（含黑曜石；基岩/液体/空气等不可破坏物除外）；`mobGriefing=false` 时不以任何形式破坏方块（见下方方块破坏策略）。只有娜迦处于冲撞状态且是头部冲撞命中时才会触发盾牌击晕；普通近战和身体节段攻击不算冲撞。
+- **冲撞** `nagaCharge.enabled`：绕圈后短暂停住，把面部快速转向玩家（30°/tick），随后沿锁定方向快速直线冲锋（0.85 格/tick），`mobGriefing=true` 时破坏路径上可破坏方块（含黑曜石；基岩/液体/空气等不可破坏物除外）；`mobGriefing=false` 时不以任何形式破坏方块（见下方方块破坏策略）。只有娜迦处于冲撞状态且是头部冲撞命中时才会触发盾牌击晕；普通近战和身体节段攻击不算冲撞。 **冲撞类型按血量决定**：生命值低于 75% 时只允许愤怒冲撞，绝不使用普通冲撞（`nagaAngryCharge.enabled=false` 时低于 75% 不发动冲撞，不会退回普通冲撞）；75% 及以上只使用普通冲撞。
   - 玩家用 **Tinkers' Defense** 盾牌（Heater Shield / Round Shield，经 Battlegear2 / Backhand）成功格挡冲撞时：娜迦沿远离玩家方向被击退（7 tick 滑动，合计约 2.08 格）；受到 **4 点伤害**并**眩晕 3 秒（60 tick）**，眩晕期间无法移动/攻击/伤害玩家，头顶每 2 tick 出现一圈 **16 个 `crit` 暴击粒子**（共 31 圈）；玩家被朝远离娜迦方向**击退但不受伤害**；盾牌恰好消耗 **5 点耐久**（生存模式按格挡前 `InfiTool.Damage` 归一化为 +5，创造模式不扣）。
 - **凝视** `nagaGaze.enabled`：短暂停顿结束时，如果玩家位于娜迦头顶上方（玩家 `boundingBox.minY` 高于娜迦 `boundingBox.maxY`），娜迦停在原地凝视，同时娜迦周围出现 `crit` 粒子；`mobGriefing=true` 时隔空破坏玩家脚周围及正下方的方块，`mobGriefing=false` 时不破坏任何方块（见下方方块破坏策略）；凝视结束后进入冲撞。
 - **再生** `nagaRegeneration.enabled`：30 秒（600 tick）内未受到伤害后，每 20 tick 恢复 1 点生命值，并随生命值上升按高版本公式缓慢增长身体节段（生成新节段）；关闭后不会自动回血或再生增长。
-- **愤怒冲撞** `nagaAngryCharge.enabled`：生命值低于 75% 时，娜迦在停顿阶段按高版本公式掷骰决定本次冲撞是否变为愤怒冲撞：`chance = clamp((1 - health/maxHealth - 0.25) + difficultyId * 0.05, 0, 0.5)`，当 `random * 0.75 < chance` 时触发；75% 及以上概率为 0，血量越低（以及难度越高）概率越大，最高 50%。愤怒期间娜迦保持红色受伤高亮（近似高版本头部红温，作用于整个娜迦模型含头部）并在头顶每 2 tick 散发 `angryVillager` 愤怒粒子。愤怒冲撞**无法被盾牌格挡**；若玩家举盾格挡，玩家仍受到 **4 点伤害**，盾牌被破盾（额外损失 10 点 Tinkers 原始耐久、破盾音效与粒子，并在屏幕下方物品栏上方显示红色文字提示与秒数倒计时（不发送聊天栏消息）），并且 **10 秒（200 tick）内无法使用盾牌**（期间服务端持续清除其格挡状态，任何伤害都无法用该盾牌格挡）；未举盾时被愤怒冲撞命中同样受到 4 点伤害并被击退。
+- **愤怒冲撞** `nagaAngryCharge.enabled`：**生命值低于 75% 时，娜迦的冲撞必定变为愤怒冲撞，绝不使用普通冲撞**；生命值在 75% 及以上时只使用普通冲撞。严格按 `health / maxHealth < 0.75` 判断（正好 75% 仍是普通冲撞），不再使用掷骰/概率公式。若 `nagaAngryCharge.enabled=false`，生命值低于 75% 时娜迦不会发动冲撞（不会退回普通冲撞）；`nagaCharge.enabled=false` 时所有冲撞都不发动。普通冲撞进行中若血量跌破 75%，立即转为愤怒冲撞（愤怒冲撞被配置关闭时则中止冲撞）；停顿或凝视结束时也按当时实际血量决定冲撞类型。`愤怒期间娜迦保持红色受伤高亮（近似高版本头部红温，作用于整个娜迦模型含头部）并在头顶每 2 tick 散发 `angryVillager` 愤怒粒子。愤怒冲撞**无法被盾牌格挡**；若玩家举盾格挡，玩家仍受到 **4 点伤害**，盾牌被破盾（额外损失 10 点 Tinkers 原始耐久、破盾音效与粒子，并在屏幕下方物品栏上方显示红色文字提示与秒数倒计时（不发送聊天栏消息）），并且 **10 秒（200 tick）内无法使用盾牌**（期间服务端持续清除其格挡状态，任何伤害都无法用该盾牌格挡）；未举盾时被愤怒冲撞命中同样受到 4 点伤害并被击退。
 - 兼容性：不修改 TwilightForest 类文件；通过 Forge `LivingUpdateEvent` 接管娜迦服务端更新，死亡、和平模式交还原版处理（保留掉落、trophy、死亡动画与和平重生生成器），身体节段通过反射调用原版 `setSegmentsPerHealth` / `ensureBodySegments` / `moveSegments` 更新。未安装 Tinkers' Defense / Battlegear2 / Backhand 时反射自动失效，模组仍正常加载，只是盾牌相关反馈不可用。
 
 ### 娜迦庭院：保护结界、禁止娜迦破坏与无洞穴
@@ -96,7 +107,7 @@
 | 前置模组 | **GTNH 版 Twilight Forest**（`after:TwilightForest`；开发与编译基于 2.8.9，实机验证用 2.8.8/GTNH 版） |
 | 许可证 | LGPL v2.1（见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md)） |
 
-把 [`dist/twilight_world_variations-0.1.1-1.7.10.jar`](dist/twilight_world_variations-0.1.1-1.7.10.jar) 放入 `mods/`，并确保已安装 GTNH Twilight Forest。首次进入世界后生成 `config/twilight_world_variations/main.cfg`；修改配置后**需要新建世界**。
+把 [`dist/twilight_world_variations-0.2-1.7.10.jar`](dist/twilight_world_variations-0.2-1.7.10.jar) 放入 `mods/`，并确保已安装 GTNH Twilight Forest。首次进入世界后生成 `config/twilight_world_variations/main.cfg`；修改配置后**需要新建世界**。
 
 ## 配置（`config/twilight_world_variations/main.cfg`）
 
@@ -125,7 +136,7 @@
 | `nagaCharge` | `enabled` | `true` | 冲撞：短暂停顿并转向玩家后快速直线冲锋；mobGriefing=true 时破坏路径上可破坏方块（含黑曜石），mobGriefing=false 时不以任何形式破坏方块；被 Tinkers' Defense 盾牌格挡时娜迦被击退、受 4 点伤害并眩晕 3 秒、头顶每 2 tick 一圈 16 个暴击（crit）粒子；玩家被击退但不受伤；盾牌恰好消耗 5 点耐久（仅冲撞命中被挡时击晕，普通近战不击晕） |
 | `nagaGaze` | `enabled` | `true` | 凝视：玩家在娜迦上方较高处时，娜迦停在原地凝视并出现 crit 粒子；mobGriefing=true 时破坏玩家脚周围及正下方方块，mobGriefing=false 时不破坏任何方块 |
 | `nagaRegeneration` | `enabled` | `true` | 再生：30 秒未受伤后每 20 tick 回复 1 点生命值，并随生命值缓慢增长身体节段；关闭后不回血、不增长 |
-| `nagaAngryCharge` | `enabled` | `true` | 愤怒冲撞：血量低于 75% 时按概率（血量越低/难度越高越大，最高 50%）将冲撞变为愤怒冲撞；红色高亮 + 头顶愤怒粒子；不可盾挡，举盾仍受 4 点伤害且盾牌被破盾并禁用 10 秒 |
+| `nagaAngryCharge` | `enabled` | `true` | 愤怒冲撞：血量**低于 75%** 时冲撞必定变为愤怒冲撞、**不使用普通冲撞**（正好 75% 及以上只用普通冲撞；不再按概率）；关闭时低于 75% 不发动冲撞（不退回普通冲撞）；红色高亮 + 头顶愤怒粒子；不可盾挡，举盾仍受 4 点伤害且盾牌被破盾并禁用 10 秒 |
 | `nagaGriefing` | `enabled` | `true` | 启用时娜迦破坏方块遵循 `mobGriefing`：`false`（同时检查暮色维度与主世界规则，任一 false 即禁用）时不以任何形式破坏方块，`true` 时冲撞破块/凝视拆方块/碰撞破叶恢复正常；关闭该项则无论 mobGriefing 如何娜迦都不破坏方块 |
 
 ## 命令（OP / 服务端控制台）
@@ -154,18 +165,18 @@
 ```bash
 # 需要 JDK 8；Gradle wrapper 5.6.4 + ForgeGradle 1.2
 ./gradlew clean build release --offline --console=plain
-# 产物：dist/twilight_world_variations-0.1.1-1.7.10.jar
+# 产物：dist/twilight_world_variations-0.2-1.7.10.jar
 ```
 
 - 仓库内 `libs/` 自带编译所需的两份依赖 jar（见 [libs/README.md](libs/README.md)），离线构建可用（首次或清理缓存后 ForgeGradle 仍可能需要下载 Forge/FML 依赖，需要联网或本地 Gradle 缓存）。
 - 实机试玩（需图形环境）：`./gradlew runClient --offline`。本仓库开发环境无图形客户端，自动化验收主要基于 `runServer` 与控制台命令日志。
-- 发布产物是 reobf 后的 `dist/twilight_world_variations-0.1.1-1.7.10.jar`（`build/libs` 下的同名 jar 可能被后续任务覆盖为开发映射版本，请使用 `dist/` 中的发布包）。
+- 发布产物是 reobf 后的 `dist/twilight_world_variations-0.2-1.7.10.jar`（`build/libs` 下的同名 jar 可能被后续任务覆盖为开发映射版本，请使用 `dist/` 中的发布包）。
 
 ## 路线图与当前状态
 
-- 已完成（Minecraft 1.7.10，0.1.1-1.7.10）：NORMAL / SKYLANDS / LIMITED_MAP 三种世界变体；LIMITED_MAP 预设大陆、世界树与极光环、世界树方块/花草/楼梯走道、传送落点、魔法地图图标与性能优化；SKYLANDS 保留 TF 特征网格的浮岛世界（特殊格 + 附属结构、禁裂谷/溪流/湖泊群系、保留小水洼、树与结构裁剪修复、边缘树保护与悬浮树木/悬浮石块清理）；`finalBoss.enabled` 开关：终焉高原城堡紫色力场亭告示牌上方放置 Final Boss Spawner（`tile.TFBossSpawner:9`），玩家靠近时生成命名 `Final Boss`、1024 点生命值的狗头人（每世界一次）；`nagaCharge.enabled`、`nagaGaze.enabled`、`nagaRegeneration.enabled`、`nagaAngryCharge.enabled` 四个独立开关（默认均开启）：冲撞（停顿转向→快速直线冲锋，可破坏任何可破坏方块，含黑曜石；被 Tinkers' Defense 盾牌格挡时娜迦击退约 2.08 格、受 4 点伤害并眩晕 3 秒、头顶 16 个 crit 粒子环共 31 圈，玩家被击退但不受伤害，盾牌恰好消耗 5 点耐久；仅冲撞命中被挡时击晕）、凝视（玩家在头顶高处时隔空破坏其脚下与周围方块）、再生（30 秒未受伤后每 20 tick 回复 1 点生命值并缓慢增长身体节段）、愤怒冲撞（血量低于 75% 后按血量与难度概率触发，红色高亮与愤怒粒子，不可盾挡，举盾仍受 4 点伤害且破盾并禁用盾牌 10 秒）；`limitedMap.outerRingEnabled`/`outerRingThickness`：“超级维度大陆”外围可调粗海洋环，环外恢复无限暮色森林世界且过滤全部带 Boss 群系与结构；娜迦庭院：修正 LIMITED_MAP 下 TF 误报的绿色保护结界（按实际预设 feature 发送正确保护/清除包），娜迦在 mobGriefing=false 时不以任何形式破坏方块（true 时正常破坏，同时兼容主世界 /gamerule 与暮色维度独立规则），并在娜迦庭院范围内禁止洞穴/峡谷生成。
+- 已完成（Minecraft 1.7.10，0.2-1.7.10）：NORMAL / SKYLANDS / LIMITED_MAP 三种世界变体；LIMITED_MAP 预设大陆、世界树与极光环、世界树方块/花草/楼梯走道、传送落点、魔法地图图标与性能优化；SKYLANDS 保留 TF 特征网格的浮岛世界（特殊格 + 附属结构、禁裂谷/溪流/湖泊群系、保留小水洼、树与结构裁剪修复、边缘树保护与悬浮树木/悬浮石块清理）；`finalBoss.enabled` 开关：终焉高原城堡紫色力场亭告示牌上方放置 Final Boss Spawner（`tile.TFBossSpawner:9`），玩家靠近时生成命名 `Final Boss`、1024 点生命值的狗头人（每世界一次）；`nagaCharge.enabled`、`nagaGaze.enabled`、`nagaRegeneration.enabled`、`nagaAngryCharge.enabled` 四个独立技能开关（默认均开启）：冲撞（停顿转向→快速直线冲锋，`mobGriefing=true` 时可破坏路径方块含黑曜石；被 Tinkers' Defense 盾牌格挡时娜迦击退约 2.08 格、受 4 点伤害并眩晕 3 秒、头顶 16 个 crit 粒子环共 31 圈，玩家被击退但不受伤害，盾牌恰好消耗 5 点耐久；仅冲撞命中被挡时击晕）、凝视（玩家在头顶高处时隔空破坏其脚下与周围方块）、再生（30 秒未受伤后每 20 tick 回复 1 点生命值并缓慢增长身体节段）、愤怒冲撞（**生命值低于 75% 时冲撞必定为愤怒冲撞、不使用普通冲撞**；75% 及以上只用普通冲撞；红色高亮与愤怒粒子，不可盾挡，举盾仍受 4 点伤害且破盾并禁用盾牌 10 秒）；`nagaGriefing.enabled`（默认 true）：启用时遵循 `mobGriefing`（暮色维度与主世界任一 false → 任何形式不破坏；均 true → 正常破坏），关闭时始终不破坏；`limitedMap.outerRingEnabled`/`outerRingThickness`：“超级维度大陆”外围可调粗海洋环，环外恢复无限暮色森林世界且过滤全部带 Boss 群系与结构；娜迦庭院：修正 LIMITED_MAP 下 TF 误报的绿色保护结界（按实际预设 feature 发送正确保护/清除包），并在 NORMAL / SKYLANDS / LIMITED_MAP 及旧存档的娜迦庭院范围内禁止/清理洞穴与峡谷。
 - **计划后续（高版本，尚未开始）**：Forge 1.20.1 / Neoforge 1.21.1，仅包含 LIMITED_MAP（按[需求文档](需求文档.md)）。
-- **未实现/待定（1.7.10 需求中遗留）**：大陆外围“粗环”可调开关（当前为海洋+海岸）、蘑菇城堡内饰/居民、湖心探索、新版巫妖塔等。
+- **未实现/待定（1.7.10 需求中遗留）**：蘑菇城堡内饰/居民、湖心探索、新版巫妖塔等。
 - **已知限制**：材质需要人工重画；开发阶段没有图形客户端全程验收，部分观感/可走性（如楼梯朝向、极光渲染、浮岛树冠边缘）依赖实机确认；世界树只在新建世界时生成。
 
 ## 许可证与代码使用声明

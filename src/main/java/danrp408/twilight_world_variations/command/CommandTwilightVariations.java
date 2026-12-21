@@ -2401,6 +2401,8 @@ public class CommandTwilightVariations extends CommandBase {
             }
             try {
                 if (twvNagaTestPlayer != null) {
+                    danrp408.twilight_world_variations.world.NagaSkillHandler
+                            .clearShieldLockoutForTest(twvNagaTestPlayer);
                     tf.playerEntities.remove(twvNagaTestPlayer);
                     twvNagaTestPlayer.setDead();
                     removedPlayer = true;
@@ -2412,6 +2414,14 @@ public class CommandTwilightVariations extends CommandBase {
                 for (int dz = -1; dz <= 1; dz++) {
                     if (tf.getBlock(dx, 111, dz) == Blocks.stone) {
                         tf.setBlock(dx, 111, dz, Blocks.air, 0, 2);
+                    }
+                }
+            }
+            // Remove the auto-threshold test platform at y=99.
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 4; dz++) {
+                    if (tf.getBlock(dx, 99, dz) == Blocks.stone) {
+                        tf.setBlock(dx, 99, dz, Blocks.air, 0, 2);
                     }
                 }
             }
@@ -2530,7 +2540,7 @@ public class CommandTwilightVariations extends CommandBase {
                 }
             }
             boolean shieldMode = "setup".equals(mode) || "setupcharge".equals(mode) || "setupangry".equals(mode)
-                    || "setupmelee".equals(mode);
+                    || "setupmelee".equals(mode) || "setupautolow".equals(mode) || "setupautohigh".equals(mode);
             net.minecraft.entity.player.EntityPlayerMP player;
             twilightforest.entity.boss.EntityTFNaga naga;
             if ("setupgaze".equals(mode)) {
@@ -2570,6 +2580,19 @@ public class CommandTwilightVariations extends CommandBase {
                 }
                 twvNagaTestMode = "break";
                 danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceCharge(naga, false);
+            } else if ("setupautolow".equals(mode) || "setupautohigh".equals(mode)) {
+                // Let the real health-threshold rule choose the charge type after the intimidate pause:
+                // autolow = 74% health (below 75%) -> must be angry; autohigh = exactly 75% -> normal.
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 3.5D);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 4; dz++) {
+                        tf.setBlock(dx, 99, dz, Blocks.stone, 0, 2);
+                    }
+                }
+                float healthFraction = "setupautolow".equals(mode) ? 0.74F : 0.75F;
+                naga.setHealth(naga.getMaxHealth() * healthFraction);
+                twvNagaTestMode = "setupautolow".equals(mode) ? "autolow" : "autohigh";
             } else {
                 player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
                 naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 3.5D);
@@ -2594,7 +2617,9 @@ public class CommandTwilightVariations extends CommandBase {
                             + offhandSet + " blockingSet=" + blockingSet);
                     return;
                 }
-                if (!"setupmelee".equals(mode)) {
+                if ("setupautolow".equals(mode) || "setupautohigh".equals(mode)) {
+                    danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceIntimidateAuto(naga, player);
+                } else if (!"setupmelee".equals(mode)) {
                     boolean angry = "setupangry".equals(mode);
                     danrp408.twilight_world_variations.world.NagaSkillHandler.debugForceCharge(naga, angry);
                 }
