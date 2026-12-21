@@ -25,7 +25,7 @@ import net.minecraftforge.common.MinecraftForge;
 public class TwilightWorldVariations {
     public static final String MODID = "twilight_world_variations";
     public static final String NAME = "Twilight World Variations";
-    public static final String VERSION = "0.2.1-1.7.10";
+    public static final String VERSION = "0.3.0-1.7.10";
 
     public static final Logger LOGGER = LogManager.getLogger(MODID);
 
@@ -33,10 +33,14 @@ public class TwilightWorldVariations {
     public void preInit(FMLPreInitializationEvent event) {
         ModConfig.load(event.getModConfigurationDirectory());
         danrp408.twilight_world_variations.content.WorldTreeContent.register();
+        danrp408.twilight_world_variations.content.SpookyForestContent.register();
         danrp408.twilight_world_variations.network.TwvNetwork.init();
         // G2 placeholder entity (registered on both sides; client renderer below in init).
         cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
                 danrp408.twilight_world_variations.entity.EntityFinalBoss.class, "FinalBoss", 1, this, 80, 3, true);
+        // G2 Rising Zombie: graveyard ambusher that rises out of the ground when looked at.
+        cpw.mods.fml.common.registry.EntityRegistry.registerModEntity(
+                danrp408.twilight_world_variations.entity.EntityTFRisingZombie.class, "RisingZombie", 2, this, 80, 3, true);
         // Tile entity of the Final Boss Spawner (TFBlocks.bossSpawner metadata 9 -> tile.TFBossSpawner:9).
         cpw.mods.fml.common.registry.GameRegistry.registerTileEntity(
                 danrp408.twilight_world_variations.tileentity.TileEntityFinalBossSpawner.class,
@@ -54,6 +58,10 @@ public class TwilightWorldVariations {
                 danrp408.twilight_world_variations.network.NagaShieldLockMessage.class, 0,
                 cpw.mods.fml.relauncher.Side.CLIENT);
         MinecraftForge.EVENT_BUS.register(VariationProviderSwitcher.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.SpookyForestBiomeInjector.INSTANCE);
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.TwilightSpawnHandler.INSTANCE);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.TwilightSpawnHandler.INSTANCE);
         danrp408.twilight_world_variations.content.WorldTreeContent.registerRecipes();
         // LIMITED_MAP: every arrival in the Twilight Forest dimension lands on the central continent.
         // FML gameevents (TickEvent, PlayerEvent...) are posted on FMLCommonHandler.instance().bus()
@@ -85,6 +93,7 @@ public class TwilightWorldVariations {
         // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).
         if (cpw.mods.fml.common.FMLCommonHandler.instance().getSide().isClient()) {
             MinecraftForge.EVENT_BUS.register(new danrp408.twilight_world_variations.client.WorldTreeAuroraRenderer());
+            MinecraftForge.EVENT_BUS.register(new danrp408.twilight_world_variations.client.SpookyForestFogHandler());
             danrp408.twilight_world_variations.client.ClientRenderers.register();
             // HUD-only notice above the hotbar (shield broken + countdown); listens to render + client tick.
             danrp408.twilight_world_variations.client.NagaShieldHudHandler nagaShieldHud =

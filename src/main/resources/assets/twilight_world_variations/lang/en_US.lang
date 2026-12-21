@@ -27,3 +27,15 @@ tile.worldTreeStairs.name=World Tree Stairs
 tile.starBloom.name=Star Bloom
 tile.glowGrass.name=Glow Grass
 tile.moonLily.name=Moon Lily
+
+# G2 Spooky Forest and Moon Dial
+item.moonDial.name=Moon Dial
+item.moonDial.phase_0=Full Moon
+item.moonDial.phase_1=Waning Gibbous
+item.moonDial.phase_2=Third Quarter
+item.moonDial.phase_3=Waning Crescent
+item.moonDial.phase_4=New Moon
+item.moonDial.phase_5=Waxing Crescent
+item.moonDial.phase_6=First Quarter
+item.moonDial.phase_7=Waxing Gibbous
+item.moonDial.phase_unknown=Moon phase unknown

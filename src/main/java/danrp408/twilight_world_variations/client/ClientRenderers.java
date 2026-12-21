@@ -12,5 +12,8 @@ public final class ClientRenderers {
         cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
                 danrp408.twilight_world_variations.entity.EntityFinalBoss.class,
                 new danrp408.twilight_world_variations.client.renderer.RenderFinalBoss());
+        cpw.mods.fml.client.registry.RenderingRegistry.registerEntityRenderingHandler(
+                danrp408.twilight_world_variations.entity.EntityTFRisingZombie.class,
+                new danrp408.twilight_world_variations.client.renderer.RenderTFRisingZombie());
     }
 }

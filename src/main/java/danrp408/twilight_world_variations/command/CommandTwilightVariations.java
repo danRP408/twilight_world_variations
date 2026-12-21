@@ -38,6 +38,10 @@ import twilightforest.TFFeature;
 import twilightforest.TwilightForestMod;
 import twilightforest.block.TFBlocks;
 import twilightforest.biomes.TFBiomeBase;
+import danrp408.twilight_world_variations.content.SpookyForestContent;
+import danrp408.twilight_world_variations.world.GraveyardLootTable;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.tileentity.TileEntityChest;
 
 /**
  * Diagnostic commands:
@@ -89,6 +93,14 @@ public class CommandTwilightVariations extends CommandBase {
         }
         if ("probe".equalsIgnoreCase(args[0])) {
             probe(sender, args);
+            return;
+        }
+        if ("spooky".equalsIgnoreCase(args[0])) {
+            spooky(sender, args);
+            return;
+        }
+        if ("rising".equalsIgnoreCase(args[0])) {
+            rising(sender);
             return;
         }
         if ("coast".equalsIgnoreCase(args[0])) {
@@ -922,6 +934,201 @@ public class CommandTwilightVariations extends CommandBase {
             }
         }
         return -1;
+    }
+
+    /**
+     * G2 verification helper: finds the Spooky Forest biome in the Twilight
+     * Forest dimension, force-generates and populates a square of chunks and
+     * reports graveyard block/chest statistics. Console-only diagnostics, same
+     * purpose as {@code /twv probe}.
+     */
+    private void spooky(ICommandSender sender, String[] args) {
+        if (SpookyForestContent.biome == null) {
+            say(sender, "[twv spooky] Spooky Forest biome is not registered");
+            return;
+        }
+        int radiusChunks = args.length >= 2 ? parseIntBounded(sender, args[1], 1, 16) : 8;
+        int searchChunks = args.length >= 3 ? parseIntBounded(sender, args[2], 8, 1024) : 512;
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv spooky] Twilight Forest dimension is not available");
+            return;
+        }
+        int foundChunkX = Integer.MIN_VALUE;
+        int foundChunkZ = Integer.MIN_VALUE;
+        outer:
+        for (int cz = -searchChunks; cz <= searchChunks; cz += 2) {
+            for (int cx = -searchChunks; cx <= searchChunks; cx += 2) {
+                if (tf.getBiomeGenForCoords((cx << 4) + 8, (cz << 4) + 8) == SpookyForestContent.biome) {
+                    foundChunkX = cx;
+                    foundChunkZ = cz;
+                    break outer;
+                }
+            }
+        }
+        if (foundChunkX == Integer.MIN_VALUE) {
+            say(sender, "[twv spooky] no Spooky Forest biome found within " + searchChunks + " chunks of origin");
+            return;
+        }
+        // Move to an interior Spooky Forest chunk so that the TF chunk
+        // provider's biome lookup at (chunkX*16+16, chunkZ*16+16) also lands
+        // in this biome (its decorate() call uses that corner, not the centre).
+        int interiorX = foundChunkX;
+        int interiorZ = foundChunkZ;
+        boolean foundInterior = false;
+        for (int cz = foundChunkZ - 16; cz <= foundChunkZ + 16 && !foundInterior; cz++) {
+            for (int cx = foundChunkX - 16; cx <= foundChunkX + 16 && !foundInterior; cx++) {
+                boolean all = true;
+                for (int ox = -1; ox <= 1 && all; ox++) {
+                    for (int oz = -1; oz <= 1 && all; oz++) {
+                        int px = ((cx + ox) << 4) + 8;
+                        int pz = ((cz + oz) << 4) + 8;
+                        if (tf.getBiomeGenForCoords(px, pz) != SpookyForestContent.biome) {
+                            all = false;
+                        }
+                    }
+                }
+                if (all) {
+                    interiorX = cx;
+                    interiorZ = cz;
+                    foundInterior = true;
+                }
+            }
+        }
+        int centreCount = 0;
+        int cornerCount = 0;
+        for (int dx = -radiusChunks; dx <= radiusChunks; dx++) {
+            for (int dz = -radiusChunks; dz <= radiusChunks; dz++) {
+                int cx = interiorX + dx;
+                int cz = interiorZ + dz;
+                if (tf.getBiomeGenForCoords((cx << 4) + 8, (cz << 4) + 8) == SpookyForestContent.biome) {
+                    centreCount++;
+                }
+                if (tf.getBiomeGenForCoords((cx << 4) + 16, (cz << 4) + 16) == SpookyForestContent.biome) {
+                    cornerCount++;
+                }
+            }
+        }
+        foundChunkX = interiorX;
+        foundChunkZ = interiorZ;
+        say(sender, String.format(Locale.ROOT,
+                "[twv spooky] biome id=%d name=%s centre chunk (%d,%d) block (%d,%d) interior=%s centerSpooky=%d cornerSpooky=%d generating radius=%d chunks",
+                SpookyForestContent.biome.biomeID, SpookyForestContent.biome.biomeName,
+                foundChunkX, foundChunkZ, (foundChunkX << 4) + 8, (foundChunkZ << 4) + 8,
+                foundInterior, centreCount, cornerCount, radiusChunks));
+        ChunkProviderServer cps = tf.theChunkProviderServer;
+        int padding = 3;
+        int failures = 0;
+        for (int dx = -radiusChunks - padding; dx <= radiusChunks + padding; dx++) {
+            for (int dz = -radiusChunks - padding; dz <= radiusChunks + padding; dz++) {
+                try {
+                    cps.provideChunk(foundChunkX + dx, foundChunkZ + dz);
+                } catch (RuntimeException e) {
+                    failures++;
+                    LOGGER.error("[twv spooky] Pre-generation failed for chunk ({}, {})",
+                            foundChunkX + dx, foundChunkZ + dz, e);
+                }
+            }
+        }
+        for (int dx = -radiusChunks; dx <= radiusChunks; dx++) {
+            for (int dz = -radiusChunks; dz <= radiusChunks; dz++) {
+                int x = foundChunkX + dx;
+                int z = foundChunkZ + dz;
+                try {
+                    cps.provideChunk(x, z);
+                    cps.populate(cps, x, z);
+                } catch (RuntimeException e) {
+                    failures++;
+                    LOGGER.error("[twv spooky] Generation failed for chunk ({}, {})", x, z, e);
+                }
+            }
+        }
+        int trappedChests = 0;
+        int spawners = 0;
+        int tnt = 0;
+        int webs = 0;
+        int mossyWalls = 0;
+        int slabs = 0;
+        int chestItems = 0;
+        StringBuilder foundChests = new StringBuilder();
+        for (int dx = -radiusChunks; dx <= radiusChunks; dx++) {
+            for (int dz = -radiusChunks; dz <= radiusChunks; dz++) {
+                int cx = foundChunkX + dx;
+                int cz = foundChunkZ + dz;
+                Chunk chunk = cps.provideChunk(cx, cz);
+                if (chunk == null) {
+                    continue;
+                }
+                for (int lx = 0; lx < 16; lx++) {
+                    for (int lz = 0; lz < 16; lz++) {
+                        for (int y = 0; y < 256; y++) {
+                            Block b = chunk.getBlock(lx, y, lz);
+                            int meta = chunk.getBlockMetadata(lx, y, lz);
+                            if (b == Blocks.trapped_chest) {
+                                trappedChests++;
+                                if (foundChests.length() < 600) {
+                                    foundChests.append(" [chest ").append((cx << 4) + lx).append(',').append(y).append(',').append((cz << 4) + lz).append(':');
+                                    TileEntity tile = tf.getTileEntity((cx << 4) + lx, y, (cz << 4) + lz);
+                                    if (tile instanceof TileEntityChest) {
+                                        TileEntityChest chest = (TileEntityChest) tile;
+                                        for (int i = 0; i < chest.getSizeInventory(); i++) {
+                                            ItemStack stack = chest.getStackInSlot(i);
+                                            if (stack != null) {
+                                                chestItems++;
+                                                foundChests.append(' ')
+                                                        .append(stack.getItem().getUnlocalizedName(stack))
+                                                        .append('@')
+                                                        .append(stack.getItemDamage())
+                                                        .append('x')
+                                                        .append(stack.stackSize);
+                                            }
+                                        }
+                                    } else {
+                                        foundChests.append(" <no chest tile>");
+                                    }
+                                    foundChests.append(']');
+                                }
+                            } else if (b == Blocks.mob_spawner) {
+                                spawners++;
+                            } else if (b == Blocks.tnt) {
+                                tnt++;
+                            } else if (b == Blocks.web) {
+                                webs++;
+                            } else if (b == Blocks.cobblestone_wall && meta == 1) {
+                                mossyWalls++;
+                            } else if (b == Blocks.stone_slab && meta == 0) {
+                                slabs++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        say(sender, String.format(Locale.ROOT,
+                "[twv spooky] failures=%d trappedChests=%d spawners=%d tnt=%d webs=%d mossyWalls=%d stoneSlabs=%d chestStacks=%d%s",
+                failures, trappedChests, spawners, tnt, webs, mossyWalls, slabs, chestItems, foundChests.toString()));
+    }
+
+    /** Diagnostic helper for the G2 RisingZombie port: spawns one at the TF surface near (0,0). */
+    private void rising(ICommandSender sender) {
+        MinecraftServer server = MinecraftServer.getServer();
+        WorldServer tf = server.worldServerForDimension(TwilightForestMod.dimensionID);
+        if (tf == null) {
+            say(sender, "[twv rising] Twilight Forest dimension is not available");
+            return;
+        }
+        danrp408.twilight_world_variations.entity.EntityTFRisingZombie zombie =
+                new danrp408.twilight_world_variations.entity.EntityTFRisingZombie(tf);
+        int y = 250;
+        while (y > 1 && (tf.getBlock(0, y, 0) == Blocks.air || tf.getBlock(0, y, 0).isLeaves(tf, 0, y, 0))) {
+            y--;
+        }
+        zombie.setLocationAndAngles(0.5D, y + 1.0D, 0.5D, 0.0F, 0.0F);
+        boolean spawned = tf.spawnEntityInWorld(zombie);
+        say(sender, String.format(Locale.ROOT, "[twv rising] spawned=%s id=%s health=%.1f risingTicks=%d pos=(%.1f,%.1f,%.1f)",
+                spawned, net.minecraft.entity.EntityList.getEntityString(zombie), zombie.getHealth(),
+                zombie.getRisingTicks(), zombie.posX, zombie.posY, zombie.posZ));
     }
 
     private void probe(ICommandSender sender, String[] args) {

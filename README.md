@@ -2,7 +2,7 @@
 
 基于废案与高版本内容的暮色森林世界生成附属模组。支持 **SKYLANDS 浮空岛**、**LIMITED_MAP 预设“超级维度大陆”** 以及若干可选功能。
 
-- 当前版本：**0.2.1-1.7.10**（Minecraft 1.7.10；高版本移植尚未开始）
+- 当前版本：**0.3.0-1.7.10**（Minecraft 1.7.10；已开始高版本内容移植）
 
 ## 功能概览
 
@@ -49,6 +49,12 @@
 - 修复 LIMITED_MAP 下娜迦庭院误显示绿色保护结界的问题（按实际预设结构发送保护/清除包，不影响其它未解锁 Boss 结构的正常保护）。
 - 娜迦庭院（NORMAL / SKYLANDS / LIMITED_MAP 及旧存档）不生成洞穴与峡谷：新生成区块从源头抑制，已加载区块自动回填清理。
 
+### 幽魂森林与月相罗盘（G2）
+
+- 幽魂森林群系（NORMAL / SKYLANDS 随机群系）：秋色草叶、紫雾与边界渐变、暮色橡树/大型暮色橡树/无叶枯树冠、五月苹果、蜘蛛网，以及高版本墓地结构（陷阱箱使用墓地战利品表、TNT 陷阱、刷怪笼）。
+- 月相罗盘：由墓地战利品表产出，Tooltip 显示当前月相。
+- Rising Zombie：墓地刷怪笼生成，玩家注视后从地下升起并最终变为原版僵尸。
+
 ## 安装与运行要求
 
 | 项 | 要求 |
@@ -59,7 +65,7 @@
 | 前置 | GTNH 版 Twilight Forest（开发基于 2.8.9，实机验证 2.8.8/GTNH 版） |
 | 许可证 | LGPL v2.1（见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md)） |
 
-把 [`dist/twilight_world_variations-0.2.1-1.7.10.jar`](dist/twilight_world_variations-0.2.1-1.7.10.jar) 放入 `mods/`。首次进入世界后生成 `config/twilight_world_variations/main.cfg`；修改配置后需要新建世界。
+把 [`dist/twilight_world_variations-0.3.0-1.7.10.jar`](dist/twilight_world_variations-0.3.0-1.7.10.jar) 放入 `mods/`。首次进入世界后生成 `config/twilight_world_variations/main.cfg`；修改配置后需要新建世界。
 
 ## 配置（`config/twilight_world_variations/main.cfg`）
 
@@ -67,6 +73,7 @@
 |---|---|---:|---|
 | `general` | `worldVariation` | `NORMAL` | `NORMAL` / `SKYLANDS` / `LIMITED_MAP` |
 | `general` | `debugLogging` | `false` | 输出详细生成调试日志 |
+| `general` | `spawnInTwilightForest` | `false` | 新玩家出生及无床重生直接送入暮色森林 |
 | `worldTree` | `enabled` | `true` | LIMITED_MAP 大陆中心世界树 |
 | `limitedMap` | `sizeChunks` / `edgeForestWidth` / `coastRoughness` | `129` / `148` / `28` | 有限地图尺寸、外围森林宽度、海岸噪声幅度 |
 | `limitedMap` | `outerRingEnabled` / `outerRingThickness` | `false` / `256` | 粗海洋环开关与厚度（16–8192） |
@@ -99,13 +106,15 @@
 | `mapaudit` / `strip` / `recipe` | 魔法地图、剥皮与配方诊断 |
 | `boss [gen\|simulate]` / `boss pregen` / `boss ticktest` | Final Boss Spawner 审计与测试 |
 | `nagastun <模式>` | 娜迦技能服务端集成测试（`setup*`、`chance`、`status`、`cleanup` 等） |
+| `spooky <radius> [searchChunks]` | 幽魂森林与墓地生成统计 |
+| `rising` | Rising Zombie 服务端生成诊断 |
 
 ## 构建（开发环境）
 
 ```bash
 # 需要 JDK 8；Gradle wrapper 5.6.4 + ForgeGradle 1.2
 ./gradlew clean build release --offline --console=plain
-# 产物：dist/twilight_world_variations-0.2.1-1.7.10.jar
+# 产物：dist/twilight_world_variations-0.3.0-1.7.10.jar
 ```
 
 - 仓库 `libs/` 自带编译依赖（见 [libs/README.md](libs/README.md)），离线构建可用（首次/清理缓存仍可能需要联网下载 Forge/FML 依赖）。
@@ -114,7 +123,7 @@
 
 ## 路线图与当前状态
 
-- 已完成：`NORMAL` / `SKYLANDS` / `LIMITED_MAP` 世界变体、世界树与极光环、魔法地图、Final Boss 占位、LIMITED_MAP 外围环、娜迦技能与庭院修复。
+- 已完成：`NORMAL` / `SKYLANDS` / `LIMITED_MAP` 世界变体、世界树与极光环、魔法地图、Final Boss 占位、LIMITED_MAP 外围环、娜迦技能与庭院修复、幽魂森林与月相罗盘（G2）。
 - 计划后续：Forge 1.20.1 / NeoForge 1.21.1（仅 LIMITED_MAP，尚未开始）。
 - 待定：蘑菇城堡内饰/居民、湖心探索、新版巫妖塔等。
 - 已知限制：材质需人工重画；世界树只在新建世界时生成；部分观感/可走性依赖实机确认。

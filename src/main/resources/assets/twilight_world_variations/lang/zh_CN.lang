@@ -27,3 +27,15 @@ tile.worldTreeStairs.name=世界树楼梯
 tile.starBloom.name=星辉花
 tile.glowGrass.name=萤光草
 tile.moonLily.name=月光长花
+
+# G2 幽魂森林与月相罗盘
+item.moonDial.name=月相罗盘
+item.moonDial.phase_0=满月
+item.moonDial.phase_1=亏凸月
+item.moonDial.phase_2=下弦月
+item.moonDial.phase_3=残月
+item.moonDial.phase_4=新月
+item.moonDial.phase_5=娥眉月
+item.moonDial.phase_6=上弦月
+item.moonDial.phase_7=盈凸月
+item.moonDial.phase_unknown=月相不确定

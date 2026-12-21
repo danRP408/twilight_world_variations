@@ -30,6 +30,8 @@ public final class ModConfig {
 
     public static WorldVariation variation = WorldVariation.NORMAL;
     public static boolean debugLogging = false;
+    /** Send newly spawned players to the Twilight Forest dimension (and use it for bed-less respawns). */
+    public static boolean spawnInTwilightForest = false;
     public static boolean worldTreeEnabled = true;
     /** Spawn one kobold named "Final Boss" with 1024 health points inside the Final Castle purple force-field gazebo. */
     public static boolean finalBossEnabled = false;
@@ -97,6 +99,10 @@ public final class ModConfig {
         Property debugProp = cfg.get(GENERAL, "debugLogging", false, debugComment);
         debugProp.comment = debugComment;
         debugLogging = debugProp.getBoolean(false);
+        String spawnInTwilightComment = "Teleport newly spawned players directly into the Twilight Forest dimension instead of the Overworld, and use the Twilight Forest as the respawn dimension when a player has no bed. This is an option of Twilight World Variations; GTNH Twilight Forest itself has no equivalent option. Default: false.";
+        Property spawnInTwilightProp = cfg.get(GENERAL, "spawnInTwilightForest", false, spawnInTwilightComment);
+        spawnInTwilightProp.comment = spawnInTwilightComment;
+        spawnInTwilightForest = spawnInTwilightProp.getBoolean(false);
         String treeComment = "Generate the World Tree at the centre of the LIMITED_MAP continent. Has no effect in NORMAL or SKYLANDS. Default: true.";
         Property treeProp = cfg.get(WORLD_TREE, "enabled", true, treeComment);
         treeProp.comment = treeComment;
@@ -198,6 +204,7 @@ public final class ModConfig {
                 worldTreeFloraEnabled, floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight,
                 floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled, nagaChargeEnabled, nagaGazeEnabled,
                 nagaRegenerationEnabled, nagaAngryChargeEnabled, nagaGriefingEnabled, nagaAnywhereDamageEnabled);
+        LOGGER.info("[TwilightWorldVariations] general.spawnInTwilightForest={} (default false)", spawnInTwilightForest);
     }
 
     /**
