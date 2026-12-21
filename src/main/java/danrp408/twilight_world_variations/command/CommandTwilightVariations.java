@@ -2388,6 +2388,54 @@ public class CommandTwilightVariations extends CommandBase {
             say(sender, "[twv nagastun-status] found=false error=no-twilight-world");
             return;
         }
+        if ("dmghead".equals(mode) || "dmgbody".equals(mode)) {
+            if (twvNagaTestNaga == null || twvNagaTestPlayer == null) {
+                say(sender, "[twv nagastun-dmg] result=no-test-entities");
+                return;
+            }
+            net.minecraft.entity.player.EntityPlayer dmgPlayer = twvNagaTestPlayer;
+            dmgPlayer.setHealth(dmgPlayer.getMaxHealth());
+            dmgPlayer.hurtResistantTime = 0;
+            dmgPlayer.setAbsorptionAmount(0.0F);
+            float before = dmgPlayer.getHealth();
+            boolean hit = "dmghead".equals(mode)
+                    ? danrp408.twilight_world_variations.world.NagaSkillHandler.debugHeadAttackForTest(twvNagaTestNaga, dmgPlayer)
+                    : danrp408.twilight_world_variations.world.NagaSkillHandler.debugBodyAttackForTest(twvNagaTestNaga, dmgPlayer);
+            float after = dmgPlayer.getHealth();
+            say(sender, String.format(Locale.ROOT,
+                    "[twv nagastun-dmg] kind=%s difficulty=%s result=%s healthBefore=%.1f healthAfter=%.1f loss=%.1f source=mob",
+                    "dmghead".equals(mode) ? "head" : "body", tf.difficultySetting.name(),
+                    Boolean.valueOf(hit), before, after, before - after));
+            return;
+        }
+        if ("hit".equals(mode)) {
+            if (twvNagaTestNaga == null || twvNagaTestPlayer == null) {
+                say(sender, "[twv nagastun-hit] result=no-test-entities");
+                return;
+            }
+            float before = twvNagaTestNaga.getHealth();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.player.AttackEntityEvent(twvNagaTestPlayer, twvNagaTestNaga));
+            boolean hit = twvNagaTestNaga.attackEntityFrom(
+                    net.minecraft.util.DamageSource.causePlayerDamage(twvNagaTestPlayer), 10.0F);
+            float after = twvNagaTestNaga.getHealth();
+            say(sender, String.format(Locale.ROOT,
+                    "[twv nagastun-hit] result=%s healthBefore=%.1f healthAfter=%.1f nagaHasHome=%s nagaHomeY=%d playerY=%.1f nagaAnywhereDamageConfig=%s",
+                    Boolean.valueOf(hit), before, after, Boolean.valueOf(twvNagaTestNaga.hasHome()),
+                    twvNagaTestNaga.getHomePosition().posY,
+                    twvNagaTestPlayer.posY, Boolean.valueOf(ModConfig.nagaAnywhereDamageEnabled)));
+            return;
+        }
+        if ("tfruleoff".equals(mode) || "tfruleon".equals(mode)) {
+            tf.getGameRules().setOrCreateGameRule("mobGriefing", "tfruleon".equals(mode) ? "true" : "false");
+            WorldServer overworld = server.worldServerForDimension(0);
+            say(sender, String.format(Locale.ROOT,
+                    "[twv nagastun-rule] tfMobGriefing=%s owMobGriefing=%s nagaGriefingConfig=%s",
+                    Boolean.valueOf(tf.getGameRules().getGameRuleBooleanValue("mobGriefing")),
+                    Boolean.valueOf(overworld != null && overworld.getGameRules().getGameRuleBooleanValue("mobGriefing")),
+                    Boolean.valueOf(ModConfig.nagaGriefingEnabled)));
+            return;
+        }
         if ("cleanup".equals(mode)) {
             boolean removedNaga = false;
             boolean removedPlayer = false;
@@ -2459,9 +2507,10 @@ public class CommandTwilightVariations extends CommandBase {
             net.minecraft.block.Block wallProbe101 = tf.getBlock(0, 101, 8);
             net.minecraft.block.Block wallProbe102 = tf.getBlock(0, 102, 8);
             say(sender, String.format(Locale.ROOT,
-                    "[twv nagastun-status] found=true mode=%s enabled=[charge=%s,gaze=%s,regen=%s,angry=%s] state=%s stateCounter=%d angryChosen=%s stunned=%s stunTicks=%d nagaHealth=%.1f nagaStartHealth=%.1f nagaDisplacement=%s nagaPos=%s nagaBB=%s nagaNoClip=%s nagaYaw=%.1f nagaTicksExisted=%d nagaSegments=%d nagaLoaded=%s nagaIsDead=%s worldTime=%d critRings=%d angryBursts=%d blocksDestroyed=%d mobGriefingTF=%s mobGriefingOW=%s chargeShieldStuns=%d angryShieldBreaks=%d playerHealth=%.1f shieldRawDamage=%d shieldRawTotal=%d shieldLockoutTicks=%d shieldBlocking=%s playerVelocity=%s playerPos=%s footBlock=%s wallProbe=%s/%s/%s target=%s",
+                    "[twv nagastun-status] found=true mode=%s enabled=[charge=%s,gaze=%s,regen=%s,angry=%s] nagaGriefingConfig=%s state=%s stateCounter=%d angryChosen=%s stunned=%s stunTicks=%d nagaHealth=%.1f nagaStartHealth=%.1f nagaDisplacement=%s nagaPos=%s nagaBB=%s nagaNoClip=%s nagaYaw=%.1f nagaTicksExisted=%d nagaSegments=%d nagaLoaded=%s nagaIsDead=%s worldTime=%d critRings=%d angryBursts=%d blocksDestroyed=%d mobGriefingTF=%s mobGriefingOW=%s chargeShieldStuns=%d angryShieldBreaks=%d playerHealth=%.1f shieldRawDamage=%d shieldRawTotal=%d shieldLockoutTicks=%d shieldBlocking=%s playerVelocity=%s playerPos=%s footBlock=%s wallProbe=%s/%s/%s nagaHome=(%d,%d,%d) nagaAnywhereDamageConfig=%s target=%s",
                     twvNagaTestMode, ModConfig.nagaChargeEnabled, ModConfig.nagaGazeEnabled,
                     ModConfig.nagaRegenerationEnabled, ModConfig.nagaAngryChargeEnabled,
+                    ModConfig.nagaGriefingEnabled,
                     twvNagaStateName(naga), st == null ? -1 : st.stateCounter,
                     st != null && st.angryChosen, danrp408.twilight_world_variations.world.NagaSkillHandler.isStunned(naga),
                     danrp408.twilight_world_variations.world.NagaSkillHandler.getStunTicks(naga),
@@ -2492,6 +2541,8 @@ public class CommandTwilightVariations extends CommandBase {
                     wallProbe100 == null ? "null" : wallProbe100.getUnlocalizedName(),
                     wallProbe101 == null ? "null" : wallProbe101.getUnlocalizedName(),
                     wallProbe102 == null ? "null" : wallProbe102.getUnlocalizedName(),
+                    naga.getHomePosition().posX, naga.getHomePosition().posY, naga.getHomePosition().posZ,
+                    Boolean.valueOf(ModConfig.nagaAnywhereDamageEnabled),
                     st == null || st.target == null ? "none" : st.target.getCommandSenderName()));
             return;
         }
@@ -2593,6 +2644,23 @@ public class CommandTwilightVariations extends CommandBase {
                 float healthFraction = "setupautolow".equals(mode) ? 0.74F : 0.75F;
                 naga.setHealth(naga.getMaxHealth() * healthFraction);
                 twvNagaTestMode = "setupautolow".equals(mode) ? "autolow" : "autohigh";
+            } else if ("setuphome".equals(mode)) {
+                // Reproduce a natural courtyard Naga whose TF home is above the arena floor:
+                // the Naga/player stand on a platform at y=100 while home is set to y=110.
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 3.5D);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 4; dz++) {
+                        tf.setBlock(dx, 99, dz, Blocks.stone, 0, 2);
+                    }
+                }
+                naga.setHomeArea(0, 110, 0, 46);
+                twvNagaTestMode = "home";
+            } else if ("setuphit".equals(mode)) {
+                // No shield, no nearby Naga AI: used with dmghead/dmgbody to verify damage types/values.
+                player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
+                naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 20.5D);
+                twvNagaTestMode = "hitdmg";
             } else {
                 player = twvCreateTestPlayer(server, tf, 0.5D, 100.0D, 0.5D, 0.0F);
                 naga = twvSpawnTestNaga(tf, 0.5D, 100.0D, 3.5D);

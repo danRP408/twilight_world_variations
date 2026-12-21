@@ -25,7 +25,7 @@ import net.minecraftforge.common.MinecraftForge;
 public class TwilightWorldVariations {
     public static final String MODID = "twilight_world_variations";
     public static final String NAME = "Twilight World Variations";
-    public static final String VERSION = "0.2-1.7.10";
+    public static final String VERSION = "0.2.1-1.7.10";
 
     public static final Logger LOGGER = LogManager.getLogger(MODID);
 
@@ -76,6 +76,10 @@ public class TwilightWorldVariations {
                 .register(danrp408.twilight_world_variations.world.PresetStructureProtection.INSTANCE);
         // All world variants: backfill any remaining caves/ravines in Naga Courtyard chunks on load (also repairs existing saves).
         MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.NagaCourtyardCaveCleaner.INSTANCE);
+        // Config-gated temporary home override so player attacks can damage the Naga from anywhere when enabled.
+        MinecraftForge.EVENT_BUS.register(danrp408.twilight_world_variations.world.NagaAnywhereDamageHandler.INSTANCE);
+        cpw.mods.fml.common.FMLCommonHandler.instance().bus()
+                .register(danrp408.twilight_world_variations.world.NagaAnywhereDamageHandler.INSTANCE);
         cpw.mods.fml.common.FMLCommonHandler.instance().bus()
                 .register(danrp408.twilight_world_variations.world.FinalBossPlaceholder.INSTANCE);
         // Client only: aurora ribbons circling the World Tree (visual effect, no blocks).

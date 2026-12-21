@@ -26,11 +26,7 @@ public final class ModConfig {
     public static final String AURORA = "aurora";
     public static final String FLORA = "worldTreeFlora";
     public static final String FINAL_BOSS = "finalBoss";
-    public static final String NAGA_CHARGE = "nagaCharge";
-    public static final String NAGA_GAZE = "nagaGaze";
-    public static final String NAGA_REGENERATION = "nagaRegeneration";
-    public static final String NAGA_ANGRY_CHARGE = "nagaAngryCharge";
-    public static final String NAGA_GRIEFING = "nagaGriefing";
+    public static final String NAGA = "naga";
 
     public static WorldVariation variation = WorldVariation.NORMAL;
     public static boolean debugLogging = false;
@@ -44,6 +40,8 @@ public final class ModConfig {
     public static boolean nagaAngryChargeEnabled = true;
     /** Allow Naga block destruction while mobGriefing is true; when disabled the Naga never destroys blocks. */
     public static boolean nagaGriefingEnabled = true;
+    /** Allow the player to damage the Naga normally from any position, bypassing TF's home-area damage restriction. */
+    public static boolean nagaAnywhereDamageEnabled = true;
     public static int limitedMapSizeChunks = 129;
     public static int limitedMapEdgeForestWidth = 148;
     public static int limitedMapCoastRoughness = 28;
@@ -108,32 +106,26 @@ public final class ModConfig {
         finalBossProp.comment = finalBossComment;
         finalBossEnabled = finalBossProp.getBoolean(false);
         String nagaChargeComment = "Naga charge skill: the Naga briefly stops, turns its face towards the player, then charges forward quickly and destroys any destroyable block in its path. If a Tinkers' Defense shield (Heater Shield or Round Shield, via Battlegear2 and Backhand) blocks the charge, the Naga is knocked back, takes 4 damage, is stunned for 3 seconds with a ring of critical-hit particles above its head, the player is knocked back without taking damage, and the shield loses 5 durability. Default: true.";
-        Property nagaChargeProp = cfg.get(NAGA_CHARGE, "enabled", true, nagaChargeComment);
-        nagaChargeProp.comment = nagaChargeComment;
-        nagaChargeEnabled = nagaChargeProp.getBoolean(true);
         String nagaGazeComment = "Naga gaze skill: when the player is high above the Naga, the Naga destroys blocks around and directly under the player's feet from a distance while staring at the player. Default: true.";
-        Property nagaGazeProp = cfg.get(NAGA_GAZE, "enabled", true, nagaGazeComment);
-        nagaGazeProp.comment = nagaGazeComment;
-        nagaGazeEnabled = nagaGazeProp.getBoolean(true);
         String nagaRegenerationComment = "Naga regeneration: after 30 seconds (600 ticks) without taking damage, the Naga gradually regenerates health (1 point every 20 ticks) and its body segments slowly regrow as its health rises. Default: true.";
-        Property nagaRegenerationProp = cfg.get(NAGA_REGENERATION, "enabled", true, nagaRegenerationComment);
-        nagaRegenerationProp.comment = nagaRegenerationComment;
-        nagaRegenerationEnabled = nagaRegenerationProp.getBoolean(true);
         String nagaAngryChargeComment = "Naga angry charge: when the Naga's health is below 75%, its charge always becomes an angry charge and the normal charge is never used; at or above 75% health only the normal charge is used. If this option is disabled, the Naga does not charge at all while its health is below 75% (it never falls back to a normal charge below the threshold). During the angry state its head glows red and angry particles appear above it. Shields cannot block an angry charge; if the player tries to block with a shield, the player still takes 4 damage, the shield is broken and cannot be used for 10 seconds. Default: true.";
-        Property nagaAngryChargeProp = cfg.get(NAGA_ANGRY_CHARGE, "enabled", true, nagaAngryChargeComment);
-        nagaAngryChargeProp.comment = nagaAngryChargeComment;
-        nagaAngryChargeEnabled = nagaAngryChargeProp.getBoolean(true);
-        String nagaGriefingComment = "Naga block destruction follows the mobGriefing gamerule when enabled: mobGriefing=false (in the Twilight Forest dimension or the overworld) prevents the Naga from destroying blocks in any form (charge smash, gaze/crumble, leaves and any other path), while mobGriefing=true restores normal destruction (charge smashes blocks, gaze breaks blocks around and under the player's feet). When this option is disabled the Naga never destroys blocks regardless of mobGriefing. Default: true.";
-        Property nagaGriefingProp = cfg.get(NAGA_GRIEFING, "enabled", true, nagaGriefingComment);
-        nagaGriefingProp.comment = nagaGriefingComment;
-        nagaGriefingEnabled = nagaGriefingProp.getBoolean(true);
-        // Migration: the old shield-stun configuration category was removed when its behaviour
-        // became part of the charge skill. Drop it from existing config files on the next load.
-        for (String categoryName : cfg.getCategoryNames().toArray(new String[0])) {
-            if ("nagashieldstun".equalsIgnoreCase(categoryName)) {
-                ConfigCategory obsolete = cfg.getCategory(categoryName);
+        String nagaGriefingComment = "Naga block destruction follows the overworld mobGriefing gamerule when enabled (the value read and written by the vanilla /gamerule command): mobGriefing=false prevents the Naga from destroying blocks in any form (charge smash, gaze/crumble, leaves and any other path), while mobGriefing=true restores normal destruction (charge smashes blocks, gaze breaks blocks around and under the player's feet). When this option is disabled the Naga never destroys blocks regardless of mobGriefing. Default: true.";
+        String nagaAnywhereDamageComment = "Allow the player to damage the Naga normally from any position when enabled: the mod temporarily widens/relocates the Naga's damage check around the player's attack so Twilight Forest's fixed home-area damage restriction (home X/Z +-46, home Y +-7) no longer rejects hits when the Naga has moved or fallen away from its home height. Works for player melee attacks and player arrows/throwables; the original home position is restored right after the attack tick, so the Naga's AI target range remains unchanged. When disabled, vanilla Twilight Forest home-range damage restriction applies. Default: true.";
+        nagaChargeEnabled = readNagaOption(cfg, "charge", "nagacharge", nagaChargeComment);
+        nagaGazeEnabled = readNagaOption(cfg, "gaze", "nagagaze", nagaGazeComment);
+        nagaRegenerationEnabled = readNagaOption(cfg, "regeneration", "nagaregeneration", nagaRegenerationComment);
+        nagaAngryChargeEnabled = readNagaOption(cfg, "angryCharge", "nagaangrycharge", nagaAngryChargeComment);
+        nagaGriefingEnabled = readNagaOption(cfg, "griefing", "nagagriefing", nagaGriefingComment);
+        nagaAnywhereDamageEnabled = readNagaOption(cfg, "anywhereDamage", "nagaanywheredamage", nagaAnywhereDamageComment);
+        // Migration: all Naga options now live in the single "naga" block. Remove every old
+        // per-option Naga category (their values were migrated into the new keys above).
+        for (String legacyCategory : new String[] { "nagashieldstun", "nagacharge", "nagagaze", "nagaregeneration",
+                "nagaangrycharge", "nagagriefing", "nagaanywheredamage" }) {
+            if (cfg.hasCategory(legacyCategory)) {
+                ConfigCategory obsolete = cfg.getCategory(legacyCategory);
                 if (obsolete != null) {
                     cfg.removeCategory(obsolete);
+                    LOGGER.info("[TwilightWorldVariations] Migrated obsolete Naga category '{}' into [naga]", legacyCategory);
                 }
             }
         }
@@ -198,14 +190,38 @@ public final class ModConfig {
         } catch (RuntimeException e) {
             LOGGER.warn("[TwilightWorldVariations] Could not save main.cfg: {}", e.toString());
         }
-        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), limitedMap.outerRingEnabled={} (default false), limitedMap.outerRingThickness={} (default 256), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false), nagaCharge.enabled={} (default true), nagaGaze.enabled={} (default true), nagaRegeneration.enabled={} (default true), nagaAngryCharge.enabled={} (default true), nagaGriefing.enabled={} (default true)",
+        LOGGER.info("[TwilightWorldVariations] Configuration loaded from {}: variation={} (default NORMAL), debugLogging={} (default false), worldTree.enabled={} (default true), limitedMap.sizeChunks={} (default 129), limitedMap.edgeForestWidth={} (default 148), limitedMap.coastRoughness={} (default 28), limitedMap.outerRingEnabled={} (default false), limitedMap.outerRingThickness={} (default 256), skylands.cellSizeChunks={} (default 8), skylands.radiusMin={} (default 76), skylands.radiusMax={} (default 104), skylands.islandChance={} (default 85), skylands.islandDepth={} (default 12), aurora.ringRadius={} (default 24), aurora.visibleRange={} (default 320), worldTreeFlora.enabled={} (default true), flora.vanillaFlowerWeight={} (default 30), flora.starBloomWeight={} (default 20), flora.glowGrassWeight={} (default 14), flora.moonLilyWeight={} (default 14), flora.plantsPerTree={} (default 450), finalBoss.enabled={} (default false), naga.charge={} (default true), naga.gaze={} (default true), naga.regeneration={} (default true), naga.angryCharge={} (default true), naga.griefing={} (default true), naga.anywhereDamage={} (default true)",
                 cfg.getConfigFile().getAbsolutePath(), variation, debugLogging, worldTreeEnabled, limitedMapSizeChunks,
                 limitedMapEdgeForestWidth, limitedMapCoastRoughness, limitedMapOuterRingEnabled,
                 limitedMapOuterRingThickness, skylandsCellChunks, skylandsRadiusMin,
                 skylandsRadiusMax, skylandsChancePercent, skylandsIslandDepth, auroraRingRadius, auroraVisibleRange,
                 worldTreeFloraEnabled, floraVanillaFlowerWeight, floraStarBloomWeight, floraGlowGrassWeight,
                 floraMoonLilyWeight, floraPlantsPerTree, finalBossEnabled, nagaChargeEnabled, nagaGazeEnabled,
-                nagaRegenerationEnabled, nagaAngryChargeEnabled, nagaGriefingEnabled);
+                nagaRegenerationEnabled, nagaAngryChargeEnabled, nagaGriefingEnabled, nagaAnywhereDamageEnabled);
+    }
+
+    /**
+     * Reads one boolean inside the single [naga] category, migrating an old per-option Naga category
+     * ({@code legacyCategory} with key {@code enabled}) if it still exists in the loaded config.
+     */
+    private static boolean readNagaOption(Configuration cfg, String key, String legacyCategory, String comment) {
+        boolean defaultValue = true;
+        if (cfg.hasCategory(legacyCategory)) {
+            ConfigCategory oldCategory = cfg.getCategory(legacyCategory);
+            if (oldCategory != null && oldCategory.getValues() != null) {
+                Property oldProp = oldCategory.get("enabled");
+                if (oldProp == null && !oldCategory.getValues().isEmpty()) {
+                    oldProp = oldCategory.getValues().values().iterator().next();
+                }
+                if (oldProp != null) {
+                    defaultValue = oldProp.getBoolean(true);
+                }
+            }
+        }
+        String fullComment = comment + (comment.endsWith(".") ? "" : ".");
+        Property prop = cfg.get(NAGA, key, defaultValue, fullComment);
+        prop.comment = fullComment;
+        return prop.getBoolean(defaultValue);
     }
 
     private static int readInt(Configuration cfg, String category, String key, int defaultValue, int min, int max,

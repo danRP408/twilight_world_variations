@@ -31,7 +31,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.EntityDamageSource;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.World;
@@ -82,6 +81,13 @@ public final class NagaSkillHandler {
 
     public static final int STUN_TICKS = 60;
     public static final float CHARGE_STUN_DAMAGE = 4.0F;
+    public static final float HEAD_DAMAGE_EASY = 4.0F;
+    public static final float HEAD_DAMAGE_NORMAL = 6.0F;
+    public static final float HEAD_DAMAGE_HARD = 9.0F;
+    public static final float BODY_DAMAGE_EASY = 2.0F;
+    public static final float BODY_DAMAGE_NORMAL = 3.0F;
+    public static final float BODY_DAMAGE_HARD = 4.0F;
+    private static final float HEAD_ATTACK_BASE = 6.0F;
     public static final int CHARGE_SHIELD_DURABILITY = 5;
     public static final int ANGRY_SHIELD_LOCKOUT_TICKS = 200;
     public static final int REGEN_WAIT_TICKS = 600;
@@ -99,34 +105,31 @@ public final class NagaSkillHandler {
     private static final double CHARGE_PAST_TARGET = 5.0D;
     private static final int CHARGE_MAX_TICKS = 80;
     /**
-     * Latest behaviour requirement: when mobGriefing is false the Naga must not destroy blocks
-     * in any form (charge smash, gaze/crumble, leaves or any other path); when mobGriefing is
-     * true its normal block destruction is allowed again. Every destruction helper below is
-     * guarded by this check.
+     * Block destruction rule:
+     *   - nagaGriefing.enabled=false -> the Naga never destroys blocks;
+     *   - otherwise the overworld GameRules mobGriefing value (the value edited and queried by
+     *     the vanilla /gamerule command) is authoritative: false disables every form of block
+     *     destruction, true restores normal destruction.
+     * 1.7.10 dimensions can keep independent GameRules copies, and the Twilight Forest copy can
+     * remain stale (e.g. false after the overworld was switched back to true). Reading the
+     * overworld copy makes "/gamerule mobGriefing true" work for the Naga in the Twilight Forest
+     * too, while "/gamerule mobGriefing false" disables all Naga destruction. The dimension's own
+     * GameRules are only used as a fallback when no server overworld is available.
      */
     private static boolean nagaMayDestroyBlocks(World world) {
         if (!ModConfig.nagaGriefingEnabled) {
             return false; // config switch off: the Naga never destroys blocks
         }
-        if (world == null || world.getGameRules() == null
-                || !world.getGameRules().getGameRuleBooleanValue("mobGriefing")) {
-            return false;
-        }
-        // In 1.7.10 the vanilla /gamerule command edits the overworld's GameRules while the
-        // Twilight Forest dimension can keep its own WorldInfo/GameRules copy. Honour the
-        // overworld (global command) value as well so "/gamerule mobGriefing false" disables the
-        // Naga's block destruction in the Twilight Forest too. Destruction is only allowed when
-        // both the local dimension and the overworld rules are true.
         try {
             MinecraftServer server = MinecraftServer.getServer();
             if (server != null && server.worldServers != null && server.worldServers.length > 0
-                    && server.worldServers[0] != null && server.worldServers[0].getGameRules() != null
-                    && !server.worldServers[0].getGameRules().getGameRuleBooleanValue("mobGriefing")) {
-                return false;
+                    && server.worldServers[0] != null && server.worldServers[0].getGameRules() != null) {
+                return server.worldServers[0].getGameRules().getGameRuleBooleanValue("mobGriefing");
             }
         } catch (Throwable ignored) {
         }
-        return true;
+        return world != null && world.getGameRules() != null
+                && world.getGameRules().getGameRuleBooleanValue("mobGriefing");
     }
 
     public enum State {
@@ -162,6 +165,8 @@ public final class NagaSkillHandler {
         public int visualTicks;
         /** True only while our own charge attack call is posting the LivingHurtEvent. */
         public boolean chargeHitPending = false;
+        /** True only while one of the Naga's head attacks is posting the LivingHurtEvent. */
+        public boolean headDamagePending = false;
     }
 
     private static final Map<EntityTFNaga, NagaState> STATES = new WeakHashMap<EntityTFNaga, NagaState>();
@@ -386,6 +391,17 @@ public final class NagaSkillHandler {
                 // A stunned Naga cannot hurt or knock back the player.
                 event.setCanceled(true);
                 return;
+            }
+            if (st != null) {
+                // All Naga damage is ordinary physical mob damage. The attack power is the
+                // difficulty table: head 4/6/9, body 2/3/4 (Easy/Normal/Hard). Apply it here
+                // before armour/resistance calculations; everything else stays the vanilla
+                // physical damage pipeline (armour, enchantments, resistance, shields, i-frames).
+                float tableDamage = physicalDamageForDifficulty(event.entityLiving == null ? null
+                        : event.entityLiving.worldObj, st.headDamagePending);
+                if (tableDamage > 0.0F) {
+                    event.ammount = tableDamage;
+                }
             }
             if (victim instanceof EntityPlayer && st != null && st.state == State.CHARGE && st.chargeHitPending
                     && ModConfig.nagaChargeEnabled) {
@@ -800,7 +816,7 @@ public final class NagaSkillHandler {
         if (isShieldLockedOut(target)) {
             setBattlegearBlocking(target, false);
         }
-        boolean hit = target.attackEntityFrom(DamageSource.causeMobDamage(naga), 6.0F);
+        boolean hit = dealHeadPhysicalDamage(naga, target);
         st.attackCooldown = 20;
         if (hit && chargeKnock) {
             double len = Math.max(0.0001D, hdist);
@@ -903,7 +919,8 @@ public final class NagaSkillHandler {
             if (isBlockingWithTinkersShield(target)) {
                 breakShieldAndHurtPlayer(target, naga);
             } else {
-                dealExactPlayerDamage(target, naga, CHARGE_STUN_DAMAGE);
+                target.hurtResistantTime = 0;
+                dealHeadPhysicalDamage(naga, target);
                 target.addVelocity(st.chargeDirX * 1.2D, 0.3D, st.chargeDirZ * 1.2D);
                 target.velocityChanged = true;
             }
@@ -920,7 +937,7 @@ public final class NagaSkillHandler {
         boolean hurtApplied;
         st.chargeHitPending = true;
         try {
-            hurtApplied = target.attackEntityFrom(DamageSource.causeMobDamage(naga), 6.0F);
+            hurtApplied = dealHeadPhysicalDamage(naga, target);
         } finally {
             st.chargeHitPending = false;
         }
@@ -958,32 +975,56 @@ public final class NagaSkillHandler {
         sendParticles(world, "smoke", player.posX, player.posY + 1.0D, player.posZ, 8, 0.4D, 0.4D, 0.4D, 0.05D);
         // HUD-only notice (action bar above the hotbar): no chat message is sent.
         sendShieldLockUpdate(player, ANGRY_SHIELD_LOCKOUT_TICKS);
-        // 4 damage that ignores difficulty scaling, armour and shield blocking.
-        dealExactPlayerDamage(player, naga, CHARGE_STUN_DAMAGE);
+        // Ordinary physical mob damage with the head difficulty table; the shield is already
+        // disabled above, while armour/resistance/enchantments apply normally.
+        player.hurtResistantTime = 0;
+        dealHeadPhysicalDamage(naga, player);
         LOGGER.info("[TwilightWorldVariations] Naga angry charge broke {}'s shield and dealt {} damage; shield locked for {} ticks",
-                player.getCommandSenderName(), CHARGE_STUN_DAMAGE, ANGRY_SHIELD_LOCKOUT_TICKS);
+                player.getCommandSenderName(), physicalDamageForDifficulty(player.worldObj, true), ANGRY_SHIELD_LOCKOUT_TICKS);
     }
 
-    /** Deals exactly amount health damage to a player, bypassing armour, difficulty scaling and shields. */
-    private static void dealExactPlayerDamage(EntityPlayer player, EntityTFNaga naga, float amount) {
-        if (player == null || player.worldObj == null || player.worldObj.isRemote) {
-            return;
+    /** Standard physical mob attack damage for the Naga's head; its event amount is set by the difficulty table. */
+    private static boolean dealHeadPhysicalDamage(EntityTFNaga naga, EntityPlayer target) {
+        NagaState st = STATES.get(naga);
+        if (st == null) {
+            st = new NagaState();
+            STATES.put(naga, st);
         }
-        EntityDamageSource source = new EntityDamageSource("mob", naga) {
-            @Override
-            public boolean isDifficultyScaled() {
-                return false;
-            }
+        st.headDamagePending = true;
+        try {
+            return target.attackEntityFrom(DamageSource.causeMobDamage(naga), HEAD_ATTACK_BASE);
+        } finally {
+            st.headDamagePending = false;
+        }
+    }
 
-            @Override
-            public boolean isUnblockable() {
-                return true;
-            }
-        };
-        source.setDamageBypassesArmor();
-        source.setDamageIsAbsolute();
-        player.hurtResistantTime = 0;
-        player.attackEntityFrom(source, amount);
+    /** The Naga's attack power table: head 4/6/9, body 2/3/4 for Easy/Normal/Hard. */
+    private static float physicalDamageForDifficulty(World world, boolean head) {
+        int difficulty = world == null || world.difficultySetting == null ? 2
+                : world.difficultySetting.getDifficultyId();
+        if (difficulty == 0) {
+            return 0.0F; // peaceful
+        }
+        if (head) {
+            return difficulty == 1 ? HEAD_DAMAGE_EASY : (difficulty == 3 ? HEAD_DAMAGE_HARD : HEAD_DAMAGE_NORMAL);
+        }
+        return difficulty == 1 ? BODY_DAMAGE_EASY : (difficulty == 3 ? BODY_DAMAGE_HARD : BODY_DAMAGE_NORMAL);
+    }
+
+    /** Test hook: apply one head physical attack from the Naga to a test player. */
+    public static boolean debugHeadAttackForTest(EntityTFNaga naga, EntityPlayer player) {
+        return dealHeadPhysicalDamage(naga, player);
+    }
+
+    /** Test hook: apply one body physical attack from the Naga to a test player. */
+    public static boolean debugBodyAttackForTest(EntityTFNaga naga, EntityPlayer player) {
+        NagaState st = STATES.get(naga);
+        if (st == null) {
+            st = new NagaState();
+            STATES.put(naga, st);
+        }
+        st.headDamagePending = false;
+        return player.attackEntityFrom(DamageSource.causeMobDamage(naga), 2.0F);
     }
 
     private void applyChargeShieldStun(EntityPlayer player, EntityTFNaga naga, NagaState st, ItemStack shield) {
@@ -1116,9 +1157,6 @@ public final class NagaSkillHandler {
         if (world == null || world.isRemote) {
             return;
         }
-        if (!world.getGameRules().getGameRuleBooleanValue("mobGriefing")) {
-            return;
-        }
         AxisAlignedBB bb = naga.boundingBox;
         double minX = Math.floor(bb.minX - 0.75D + Math.min(0.0D, forwardX));
         double maxX = Math.floor(bb.maxX + 0.75D + Math.max(0.0D, forwardX));
@@ -1148,9 +1186,6 @@ public final class NagaSkillHandler {
         }
         World world = naga.worldObj;
         if (world == null || world.isRemote || target == null) {
-            return;
-        }
-        if (!world.getGameRules().getGameRuleBooleanValue("mobGriefing")) {
             return;
         }
         int floor = (int) naga.boundingBox.minY;
